@@ -40,7 +40,7 @@ class Settings(TypedDict):
 DEFAULT_SETTINGS: Settings = {
     "targetLanguage": "auto",
     "badgeType": "full",
-    "badgePosition": "top-right",
+    "badgePosition": "top-left",
     "offsetX": 20,
     "offsetY": 90,
     "showOnStore": True,

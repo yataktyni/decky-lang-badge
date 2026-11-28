@@ -46,21 +46,43 @@ vi.mock("../src/components/DonateCard", () => ({
   DonateCard: ({ lang }: { lang: string }) => React.createElement("div", {}, `donate-${lang}`),
 }));
 
+const navNodesById: Record<string, { BTakeFocus: ReturnType<typeof vi.fn>; BHasFocus: () => boolean }> = {};
+
 vi.mock("@decky/ui", () => ({
   GamepadButton: { BUMPER_LEFT: 5, BUMPER_RIGHT: 6 },
   ButtonItem: ({ children, onClick, disabled }: any) =>
     React.createElement("button", { onClick, disabled }, children),
   DialogButton: ({
     children,
+    navRef,
     focusable: _focusable,
     noFocusRing: _noFocusRing,
     onButtonDown: _onButtonDown,
     onGamepadFocus: _onGamepadFocus,
     onGamepadBlur: _onGamepadBlur,
     ...rest
-  }: any) => React.createElement("button", rest, children),
+  }: any) => {
+    React.useEffect(() => {
+      if (!navRef) return;
+      const node = {
+        BTakeFocus: vi.fn(),
+        BHasFocus: () => document.activeElement?.id === rest.id,
+      };
+      if (rest.id) navNodesById[rest.id] = node;
+      if (typeof navRef === "function") navRef(node);
+      else navRef.current = node;
+      return () => {
+        if (rest.id) delete navNodesById[rest.id];
+        if (typeof navRef === "function") navRef(null);
+        else navRef.current = null;
+      };
+    }, [navRef, rest.id]);
+
+    return React.createElement("button", rest, children);
+  },
   Focusable: ({
     children,
+    navRef,
     onButtonDown,
     onActivate: _onActivate,
     noFocusRing: _noFocusRing,
@@ -68,6 +90,17 @@ vi.mock("@decky/ui", () => ({
     ...rest
   }: any) => {
     const ref = React.useRef<HTMLDivElement | null>(null);
+    React.useEffect(() => {
+      if (!navRef) return;
+      const node = { m_rgChildren: [] };
+      if (typeof navRef === "function") navRef(node);
+      else navRef.current = node;
+      return () => {
+        if (typeof navRef === "function") navRef(null);
+        else navRef.current = null;
+      };
+    }, [navRef]);
+
     React.useEffect(() => {
       const el = ref.current;
       if (!el || !onButtonDown) return;
@@ -299,5 +332,27 @@ describe("Settings component", () => {
     expect(generalTab).toHaveAttribute("aria-selected", "false");
     expect(layoutTab).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", layoutTab.id);
+  });
+
+  it("moves Steam GamepadUI controller focus and DOM focus to the newly active tab on L1/R1", async () => {
+    useSettingsMock.mockReturnValue(makeSettingsState());
+    render(React.createElement(Settings));
+
+    const generalTab = screen.getByRole("tab", { name: /tab_general/ });
+    generalTab.focus();
+    expect(document.activeElement?.id).toBe("settings-tab-general");
+
+    fireEvent(generalTab, new CustomEvent("decky-button-down", { detail: { button: 6 }, bubbles: true }));
+    await waitFor(() => {
+      expect(navNodesById["settings-tab-layout"]?.BTakeFocus).toHaveBeenCalledWith(0);
+      expect(document.activeElement?.id).toBe("settings-tab-layout");
+    });
+
+    const layoutTab = screen.getByRole("tab", { name: /tab_layout/ });
+    fireEvent(layoutTab, new CustomEvent("decky-button-down", { detail: { button: 5 }, bubbles: true }));
+    await waitFor(() => {
+      expect(navNodesById["settings-tab-general"]?.BTakeFocus).toHaveBeenCalledWith(0);
+      expect(document.activeElement?.id).toBe("settings-tab-general");
+    });
   });
 });

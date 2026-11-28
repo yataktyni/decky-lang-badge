@@ -43,8 +43,25 @@ const SETTINGS_TABS: SettingsTab[] = ["general", "layout", "info"];
 const BUMPER_LEFT = GamepadButton?.BUMPER_LEFT ?? 5;
 const BUMPER_RIGHT = GamepadButton?.BUMPER_RIGHT ?? 6;
 
+interface GamepadNavNode {
+    TakeFocus?: (focusSource?: number) => void;
+    BTakeFocus?: (focusSource?: number, button?: number) => boolean | void;
+    BHasFocus?: () => boolean;
+    Element?: Element;
+    m_element?: Element;
+    m_rgChildren?: GamepadNavNode[];
+    GetChildren?: () => [GamepadNavNode[], number];
+}
+
+type AccessibleFocusableProps = React.ComponentProps<typeof Focusable> & {
+    navRef?: React.Ref<GamepadNavNode>;
+};
+const AccessibleFocusable = Focusable as React.ComponentType<AccessibleFocusableProps>;
+
 type AccessibleDialogButtonProps = DialogButtonProps &
-    Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, keyof DialogButtonProps>;
+    Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, keyof DialogButtonProps> & {
+        navRef?: React.Ref<GamepadNavNode>;
+    };
 const AccessibleDialogButton = DialogButton as React.ComponentType<AccessibleDialogButtonProps>;
 
 export const Settings: FC = () => {
@@ -56,7 +73,17 @@ export const Settings: FC = () => {
 
     const topRef = useRef<HTMLDivElement | null>(null);
     const timeoutsRef = useRef<Record<string, ReturnType<typeof setTimeout> | null>>({});
-    const focusTimerRef = useRef<{ raf?: number; timeout?: ReturnType<typeof setTimeout> }>({});
+    const focusTimerRef = useRef<{
+        raf?: number;
+        timeout?: ReturnType<typeof setTimeout>;
+        retryTimeout?: ReturnType<typeof setTimeout>;
+    }>({});
+    const tabListNavRef = useRef<GamepadNavNode | null>(null);
+    const tabNavRefs = useRef<Record<SettingsTab, GamepadNavNode | null>>({
+        general: null,
+        layout: null,
+        info: null,
+    });
     const [activeTab, setActiveTab] = useState<SettingsTab>("general");
     const [trophyUnlocked, setTrophyUnlocked] = useState(isTrophyUnlocked);
     const [promoCode, setPromoCode] = useState("");
@@ -87,6 +114,38 @@ export const Settings: FC = () => {
         }
     }, []);
 
+    const resolveTabNode = useCallback((targetTab: SettingsTab): GamepadNavNode | null => {
+        if (tabNavRefs.current[targetTab]) {
+            return tabNavRefs.current[targetTab];
+        }
+        const listNode = tabListNavRef.current;
+        if (!listNode) return null;
+        const children = listNode.GetChildren?.()?.[0] ?? listNode.m_rgChildren;
+        if (!Array.isArray(children) || children.length === 0) return null;
+        const targetId = `settings-tab-${targetTab}`;
+        const byId = children.find((child) => (child?.Element ?? child?.m_element)?.id === targetId);
+        if (byId) return byId;
+        return children[SETTINGS_TABS.indexOf(targetTab)] ?? null;
+    }, []);
+
+    const applyGamepadFocus = useCallback((targetTab: SettingsTab) => {
+        try {
+            const node = resolveTabNode(targetTab);
+            if (node?.BHasFocus?.()) {
+                return;
+            }
+            if (typeof node?.TakeFocus === "function") {
+                node.TakeFocus(0);
+            } else if (typeof node?.BTakeFocus === "function") {
+                node.BTakeFocus(0);
+            }
+            const btn = document.getElementById(`settings-tab-${targetTab}`) as HTMLElement | null;
+            btn?.focus?.();
+        } catch {
+            // ignore
+        }
+    }, [resolveTabNode]);
+
     const focusTabButton = useCallback((tab: SettingsTab) => {
         try {
             if (focusTimerRef.current.raf && typeof cancelAnimationFrame === "function") {
@@ -95,23 +154,27 @@ export const Settings: FC = () => {
             if (focusTimerRef.current.timeout) {
                 clearTimeout(focusTimerRef.current.timeout);
             }
+            if (focusTimerRef.current.retryTimeout) {
+                clearTimeout(focusTimerRef.current.retryTimeout);
+            }
             const runFocus = () => {
-                try {
-                    const btn = document.getElementById(`settings-tab-${tab}`) as HTMLElement | null;
-                    btn?.focus?.();
-                } catch {
-                    // ignore
-                }
+                applyGamepadFocus(tab);
             };
             if (typeof requestAnimationFrame === "function") {
                 focusTimerRef.current.raf = requestAnimationFrame(runFocus);
             } else {
                 focusTimerRef.current.timeout = setTimeout(runFocus, 0);
             }
+            focusTimerRef.current.retryTimeout = setTimeout(() => {
+                focusTimerRef.current.retryTimeout = undefined;
+                if (!resolveTabNode(tab)?.BHasFocus?.()) {
+                    applyGamepadFocus(tab);
+                }
+            }, 35);
         } catch {
             // ignore
         }
-    }, []);
+    }, [applyGamepadFocus, resolveTabNode]);
 
     // Ensure QAM panel always opens at the top instead of inheriting the plugin-list scroll offset
     useEffect(() => {
@@ -162,6 +225,9 @@ export const Settings: FC = () => {
             }
             if (focusTimerRef.current.timeout) {
                 clearTimeout(focusTimerRef.current.timeout);
+            }
+            if (focusTimerRef.current.retryTimeout) {
+                clearTimeout(focusTimerRef.current.retryTimeout);
             }
         };
     }, []);
@@ -397,18 +463,22 @@ export const Settings: FC = () => {
                         >
                             L1
                         </span>
-                        <Focusable
+                        <AccessibleFocusable
+                            navRef={tabListNavRef}
                             role="tablist"
                             aria-label={t("settings_title", lang)}
                             flow-children="row"
                             style={{ display: "flex", gap: "4px", flex: 1, minWidth: 0 }}
                         >
                             <AccessibleDialogButton
+                                navRef={(node) => {
+                                    tabNavRefs.current.general = node;
+                                }}
                                 id="settings-tab-general"
                                 role="tab"
                                 aria-selected={activeTab === "general"}
                                 aria-controls="settings-tabpanel-general"
-                                tabIndex={activeTab === "general" ? 0 : -1}
+                                tabIndex={0}
                                 className="dlb-focus-btn"
                                 style={tabButtonStyle("general")}
                                 onKeyDown={handleTabKeyDown}
@@ -417,11 +487,14 @@ export const Settings: FC = () => {
                                 {`⚙️ ${t("tab_general", lang)}`}
                             </AccessibleDialogButton>
                             <AccessibleDialogButton
+                                navRef={(node) => {
+                                    tabNavRefs.current.layout = node;
+                                }}
                                 id="settings-tab-layout"
                                 role="tab"
                                 aria-selected={activeTab === "layout"}
                                 aria-controls="settings-tabpanel-layout"
-                                tabIndex={activeTab === "layout" ? 0 : -1}
+                                tabIndex={0}
                                 className="dlb-focus-btn"
                                 style={tabButtonStyle("layout")}
                                 onKeyDown={handleTabKeyDown}
@@ -430,11 +503,14 @@ export const Settings: FC = () => {
                                 {`📍 ${t("tab_layout", lang)}`}
                             </AccessibleDialogButton>
                             <AccessibleDialogButton
+                                navRef={(node) => {
+                                    tabNavRefs.current.info = node;
+                                }}
                                 id="settings-tab-info"
                                 role="tab"
                                 aria-selected={activeTab === "info"}
                                 aria-controls="settings-tabpanel-info"
-                                tabIndex={activeTab === "info" ? 0 : -1}
+                                tabIndex={0}
                                 className="dlb-focus-btn"
                                 style={{ ...tabButtonStyle("info"), position: "relative" }}
                                 onKeyDown={handleTabKeyDown}
@@ -458,7 +534,7 @@ export const Settings: FC = () => {
                                     />
                                 )}
                             </AccessibleDialogButton>
-                        </Focusable>
+                        </AccessibleFocusable>
                         <span
                             data-testid="tab-bumper-right"
                             aria-hidden="true"

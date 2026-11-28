@@ -37,7 +37,7 @@ export type Settings = {
 const DEFAULT_SETTINGS: Settings = {
     targetLanguage: "auto",
     badgeType: "full",
-    badgePosition: "top-right",
+    badgePosition: "top-left",
     offsetX: 20,
     offsetY: 90,
     showOnStore: true,
