@@ -123,6 +123,7 @@ describe("Badge component", () => {
     const positioned = container.firstElementChild as HTMLElement;
     expect(positioned.style.left).toContain("33px");
     expect(positioned.style.top).toContain("44px");
+    expect(positioned.style.zIndex).toBe("4");
   });
 
   it("opens LBK modal and shows green INSTALLED badge when LBK translation is installed", () => {

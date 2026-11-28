@@ -155,7 +155,7 @@ function patchLibraryApp() {
                                     [protonDBExists ? "left" : "right"]: "20px",
                                     top: "50%",
                                     transform: "translateY(-50%)",
-                                    zIndex: 1000,
+                                    zIndex: 4,
                                     fontSize: "24px",
                                     cursor: "pointer",
                                     opacity: 0.8,

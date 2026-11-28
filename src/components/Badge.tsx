@@ -80,7 +80,7 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
 
     const style: React.CSSProperties = {
         position: "absolute",
-        zIndex: 1000,
+        zIndex: 4,
         pointerEvents: "auto",
         transition: "all 0.3s ease",
     };

@@ -77,13 +77,61 @@ function getBigPictureWindow(): Window | null {
     return null;
 }
 
-function isHeroOrLogoImage(src: string): boolean {
-    return /library_hero|_hero\.|\/logo\.|logo_\d+|_logo\.|\/icon/i.test(src);
+export function isNonGameRoute(pathname: string): boolean {
+    const clean = (pathname || "").trim().toLowerCase();
+    if (!clean) return false;
+    return (
+        clean.startsWith("/library/app/") ||
+        clean === "/media" ||
+        clean.startsWith("/media/") ||
+        clean === "/apprunning" ||
+        clean.startsWith("/apprunning/") ||
+        clean === "/settings" ||
+        clean.startsWith("/settings/") ||
+        clean.startsWith("/downloads") ||
+        clean.startsWith("/notifications") ||
+        clean.startsWith("/friends") ||
+        clean.startsWith("/chat")
+    );
+}
+
+export function isMediaOrNonCoverImage(src: string): boolean {
+    if (!src) return false;
+    if (/library_hero|_hero\.|\/logo\.|logo_\d+|_logo\.|\/icon/i.test(src)) {
+        return true;
+    }
+    return /\/gamerecordings\/|\/screenshots\/|\/overlays\/thumbnail|\/ugc\/|steamusercontent|steamuserimages|screenshot|recording|timeline|clip_|^blob:|^data:/i.test(
+        src
+    );
+}
+
+export function isMediaCardElement(el: Element | null): boolean {
+    if (!el) return false;
+    if (el.tagName === "VIDEO" || Boolean(el.querySelector("video"))) {
+        return true;
+    }
+    let cur: Element | null = el;
+    for (let i = 0; i < 6 && cur; i++) {
+        const attrs = [
+            typeof cur.className === "string" ? cur.className : "",
+            cur.getAttribute("data-testid") || "",
+            cur.getAttribute("id") || "",
+        ].join(" ");
+        if (
+            /(?:mediagrid|mediaitem|medialist|mediacard|mediathumbnail|mediapage|mediacontainer|screenshot|gamerecording|recordingcard|videoclip|timeline)/i.test(
+                attrs
+            )
+        ) {
+            return true;
+        }
+        cur = cur.parentElement;
+    }
+    return false;
 }
 
 function extractAppIdFromImage(img: HTMLImageElement | null): string | null {
     const src = img?.src;
-    if (!src || isHeroOrLogoImage(src)) return null;
+    if (!src || isMediaOrNonCoverImage(src)) return null;
 
     let match = src.match(/\/assets\/(\d+)\//);
     if (match) return match[1];
@@ -104,7 +152,7 @@ function getCoverImage(capsule: Element): HTMLImageElement | null {
     const imgs = Array.from(capsule.querySelectorAll("img"));
     for (const img of imgs) {
         if (img.getAttribute("role") === "presentation") continue;
-        if (img.src && !isHeroOrLogoImage(img.src)) {
+        if (img.src && !isMediaOrNonCoverImage(img.src)) {
             return img;
         }
     }
@@ -112,6 +160,10 @@ function getCoverImage(capsule: Element): HTMLImageElement | null {
 }
 
 export function extractCapsuleAppId(capsule: Element): string | null {
+    if (isMediaCardElement(capsule)) {
+        return null;
+    }
+
     const dataId = capsule.getAttribute("data-id") || capsule.getAttribute("data-appid");
     if (dataId && /^\d+$/.test(dataId)) {
         return dataId;
@@ -131,6 +183,26 @@ export function extractCapsuleAppId(capsule: Element): string | null {
             while (fiber && depth < 5) {
                 const props = fiber.memoizedProps || fiber.return?.memoizedProps;
                 if (props) {
+                    const rawType = String(props.item?.type || props.type || "").toLowerCase();
+                    if (
+                        props.screenshot ||
+                        props.clip ||
+                        props.recording ||
+                        props.timeline ||
+                        props.mediaItem ||
+                        props.item?.clip_id ||
+                        props.item?.recording_id ||
+                        props.item?.screenshot_id ||
+                        props.item?.timeline_id ||
+                        props.item?.media_type ||
+                        props.item?.date_recorded ||
+                        rawType === "screenshot" ||
+                        rawType === "clip" ||
+                        rawType === "recording"
+                    ) {
+                        return null;
+                    }
+
                     const id =
                         props.appid ||
                         props.appId ||
@@ -171,7 +243,12 @@ export function extractCapsuleAppId(capsule: Element): string | null {
         // ignore
     }
 
-    return extractAppIdFromImage(getCoverImage(capsule));
+    const coverImg = getCoverImage(capsule);
+    if (coverImg?.src && isMediaOrNonCoverImage(coverImg.src)) {
+        return null;
+    }
+
+    return extractAppIdFromImage(coverImg);
 }
 
 function getPositionStyles(pos: ThumbnailPosition): string {
@@ -306,7 +383,7 @@ function applyBadgeToTarget(target: HTMLElement, appId: string | null, win: Wind
     badge.style.cssText = [
         "position: absolute",
         getPositionStyles(pos),
-        "z-index: 50",
+        "z-index: 4",
         `background: ${spec.bg}`,
         `color: ${spec.color}`,
         "padding: 2px 6px",
@@ -340,9 +417,10 @@ function scanCapsules(): void {
         return;
     }
 
-    // Do not overlay thumbnail badges on game detail pages (main Badge is shown there)
+    // Do not overlay thumbnail badges on game detail pages, Media manager, or system routes
     const pathname = getCurrentSteamPathname();
-    if (pathname.startsWith("/library/app/")) {
+    if (isNonGameRoute(pathname)) {
+        cleanupAllThumbBadges();
         return;
     }
 
@@ -357,11 +435,18 @@ function scanCapsules(): void {
     );
     coverImgs.forEach((img) => {
         if (img.getAttribute("role") === "presentation") return;
-        const appId = extractAppIdFromImage(img);
-        if (!appId) return;
         const target = img.parentElement;
         if (!target || visitedTargets.has(target)) return;
         visitedTargets.add(target);
+        if (isMediaOrNonCoverImage(img.src) || isMediaCardElement(target)) {
+            target.querySelector(`:scope > .${BADGE_CLASS}`)?.remove();
+            return;
+        }
+        const appId = extractAppIdFromImage(img);
+        if (!appId) {
+            target.querySelector(`:scope > .${BADGE_CLASS}`)?.remove();
+            return;
+        }
         applyBadgeToTarget(target, appId, win);
     });
 
@@ -372,6 +457,15 @@ function scanCapsules(): void {
         const target = (img?.parentElement || capsule) as HTMLElement;
         if (!target || visitedTargets.has(target)) return;
         visitedTargets.add(target);
+        if (
+            isMediaCardElement(capsule) ||
+            isMediaCardElement(target) ||
+            (img?.src && isMediaOrNonCoverImage(img.src))
+        ) {
+            target.querySelector(`:scope > .${BADGE_CLASS}`)?.remove();
+            capsule.querySelector(`:scope > .${BADGE_CLASS}`)?.remove();
+            return;
+        }
         const appId = extractCapsuleAppId(capsule);
         applyBadgeToTarget(target, appId, win);
     });

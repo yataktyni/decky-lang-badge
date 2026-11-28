@@ -12,6 +12,9 @@ vi.mock("../src/hooks/useBadgeStatus", () => ({
 import {
   extractCapsuleAppId,
   hasOfficialUkrainianInAppStore,
+  isMediaCardElement,
+  isMediaOrNonCoverImage,
+  isNonGameRoute,
   resolveThumbnailBadge,
 } from "../src/patches/ThumbnailPatch";
 
@@ -59,6 +62,54 @@ describe("ThumbnailPatch helpers", () => {
     expect(resolveThumbnailBadge("464060", true, map)?.text).toBe("🇺🇦 LBK");
     expect(resolveThumbnailBadge("1091500", true, map)?.text).toBe("🇺🇦");
     expect(resolveThumbnailBadge("999999", true, map)).toBeNull();
+  });
+
+  it("identifies non-game routes including Media views while allowing Library/Home/Search", () => {
+    expect(isNonGameRoute("/media")).toBe(true);
+    expect(isNonGameRoute("/media/grid")).toBe(true);
+    expect(isNonGameRoute("/media/list")).toBe(true);
+    expect(isNonGameRoute("/library/app/1091500")).toBe(true);
+    expect(isNonGameRoute("/apprunning")).toBe(true);
+    expect(isNonGameRoute("/settings")).toBe(true);
+
+    expect(isNonGameRoute("/library/home")).toBe(false);
+    expect(isNonGameRoute("/library")).toBe(false);
+    expect(isNonGameRoute("/search")).toBe(false);
+    expect(isNonGameRoute("")).toBe(false);
+  });
+
+  it("rejects Steam game recordings, screenshots, and media cards while preserving Library/Gallery capsules", () => {
+    expect(isMediaOrNonCoverImage("https://steamloopback.host/gamerecordings/clips/1091500/thumb.jpg")).toBe(true);
+    expect(isMediaOrNonCoverImage("https://steamloopback.host/overlays/thumbnail/123.png")).toBe(true);
+    expect(isMediaOrNonCoverImage("blob:https://steamloopback.host/abc-123")).toBe(true);
+    expect(isMediaOrNonCoverImage("https://shared.steamstatic.com/store_item_assets/steam/apps/assets/1091500/library_600x900.jpg")).toBe(false);
+    expect(isMediaOrNonCoverImage("https://steamloopback.host/customimages/1091500p.png")).toBe(false);
+
+    const videoCard = document.createElement("div");
+    videoCard.setAttribute("data-id", "1091500");
+    videoCard.appendChild(document.createElement("video"));
+    expect(isMediaCardElement(videoCard)).toBe(true);
+    expect(extractCapsuleAppId(videoCard)).toBeNull();
+
+    const screenshotCard = document.createElement("div");
+    screenshotCard.className = "MediaGridItem ScreenshotCard";
+    screenshotCard.setAttribute("data-id", "1091500");
+    expect(extractCapsuleAppId(screenshotCard)).toBeNull();
+
+    const fiberMediaCard = document.createElement("div");
+    (fiberMediaCard as any).__reactFiber$test = {
+      memoizedProps: {
+        appid: 1091500,
+        item: { type: "clip", clip_id: "clip_42", appid: 1091500 },
+      },
+      return: null,
+    };
+    expect(extractCapsuleAppId(fiberMediaCard)).toBeNull();
+
+    const galleryCard = document.createElement("div");
+    galleryCard.className = "GalleryModeCard";
+    galleryCard.setAttribute("data-id", "1091500");
+    expect(extractCapsuleAppId(galleryCard)).toBe("1091500");
   });
 });
 
