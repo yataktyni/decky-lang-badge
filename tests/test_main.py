@@ -304,6 +304,7 @@ def test_settings_load_save_merge_defaults(tmp_path, monkeypatch):
     assert loaded["badgeType"] == "icon-only"
     assert loaded["offsetX"] == 42
     # default still present
+    assert main.DEFAULT_SETTINGS["offsetY"] == 90
     assert loaded["offsetY"] == main.DEFAULT_SETTINGS["offsetY"]
 
     # Save flow

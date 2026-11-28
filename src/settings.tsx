@@ -62,7 +62,12 @@ export const Settings: FC = () => {
     const [promoCode, setPromoCode] = useState("");
     const [promoMessage, setPromoMessage] = useState("");
     const [promoLoading, setPromoLoading] = useState(false);
-    const [offsets, setOffsets] = useState({ x: 10, y: 10, sx: 0, sy: 0 });
+    const [offsets, setOffsets] = useState(() => ({
+        x: settings.offsetX,
+        y: settings.offsetY,
+        sx: settings.storeOffsetX,
+        sy: settings.storeOffsetY,
+    }));
     const [lbkStatus, setLbkStatus] = useState<LbkStatus | null>(() => getCachedLbkStatus());
     const [installingLbk, setInstallingLbk] = useState(false);
     const [lbkInstallMsg, setLbkInstallMsg] = useState<{ text: string; isError: boolean } | null>(null);
