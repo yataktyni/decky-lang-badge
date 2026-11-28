@@ -1,16 +1,47 @@
 // decky-lang-badge/src/components/Badge.tsx
-import React, { useState, useRef } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { FaCheckCircle, FaInfoCircle, FaTimesCircle } from "react-icons/fa";
 import {
+    Button,
     DialogButton,
     DialogButtonProps,
     Focusable,
     showModal,
+    appDetailsClasses,
+    appDetailsHeaderClasses,
 } from "@decky/ui";
 
-type AccessibleDialogButtonProps = DialogButtonProps &
+type AccessibleButtonProps = DialogButtonProps &
     Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, keyof DialogButtonProps>;
-const AccessibleDialogButton = DialogButton as React.ComponentType<AccessibleDialogButtonProps>;
+const NativeButton = ((typeof Button !== "undefined" && Button) ||
+    (typeof DialogButton !== "undefined" && DialogButton)) as
+    | React.ComponentType<AccessibleButtonProps>
+    | false;
+
+function findTopCapsuleParent(el: HTMLDivElement | null): HTMLElement | null {
+    const headerClass = appDetailsClasses?.Header;
+    const topCapsuleClass = appDetailsHeaderClasses?.TopCapsule;
+    if (!el || !headerClass || !topCapsuleClass) return null;
+
+    const children = el.parentElement?.children;
+    if (!children) return null;
+
+    let headerContainer: Element | null = null;
+    for (const child of Array.from(children)) {
+        if (typeof child.className === "string" && child.className.includes(headerClass)) {
+            headerContainer = child;
+            break;
+        }
+    }
+    if (!headerContainer) return null;
+
+    for (const child of Array.from(headerContainer.children)) {
+        if (typeof child.className === "string" && child.className.includes(topCapsuleClass)) {
+            return child as HTMLElement;
+        }
+    }
+    return null;
+}
 
 import { useAppId } from "../hooks/useAppId";
 import { useSettings } from "../hooks/useSettings";
@@ -50,9 +81,54 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
     const lang = resolveUiLanguage(settings.targetLanguage, targetLang);
 
     const [isFocused, setIsFocused] = useState(false);
+    const [show, setShow] = useState(true);
     const ref = useRef<HTMLDivElement>(null);
 
-    if (hLoading || statusLoading || settingsLoading || (lbkEnabled && lbkLoading) || !status) return null;
+    useEffect(() => {
+        if (typeof MutationObserver !== "function") return undefined;
+        let mutationObserver: MutationObserver | null = null;
+        let retryTimeout: ReturnType<typeof setTimeout> | null = null;
+
+        const setupObservers = () => {
+            const topCapsule = findTopCapsuleParent(ref.current);
+            if (!topCapsule) {
+                retryTimeout = setTimeout(setupObservers, 100);
+                return;
+            }
+            mutationObserver = new MutationObserver((entries) => {
+                for (const entry of entries) {
+                    if (entry.type !== "attributes" || entry.attributeName !== "class") {
+                        continue;
+                    }
+                    const className = (entry.target as HTMLElement).className;
+                    if (typeof className !== "string") continue;
+                    const fullscreenMode =
+                        (appDetailsHeaderClasses?.FullscreenEnterStart && className.includes(appDetailsHeaderClasses.FullscreenEnterStart)) ||
+                        (appDetailsHeaderClasses?.FullscreenEnterActive && className.includes(appDetailsHeaderClasses.FullscreenEnterActive)) ||
+                        (appDetailsHeaderClasses?.FullscreenEnterDone && className.includes(appDetailsHeaderClasses.FullscreenEnterDone)) ||
+                        (appDetailsHeaderClasses?.FullscreenExitStart && className.includes(appDetailsHeaderClasses.FullscreenExitStart)) ||
+                        (appDetailsHeaderClasses?.FullscreenExitActive && className.includes(appDetailsHeaderClasses.FullscreenExitActive));
+                    const fullscreenAborted = Boolean(
+                        appDetailsHeaderClasses?.FullscreenExitDone && className.includes(appDetailsHeaderClasses.FullscreenExitDone)
+                    );
+                    setShow(!fullscreenMode || fullscreenAborted);
+                }
+            });
+            mutationObserver.observe(topCapsule, { attributes: true, attributeFilter: ["class"] });
+        };
+
+        const initTimer = setTimeout(setupObservers, 0);
+        return () => {
+            clearTimeout(initTimer);
+            if (retryTimeout) clearTimeout(retryTimeout);
+            mutationObserver?.disconnect();
+        };
+    }, []);
+
+    const isReady = !(hLoading || statusLoading || settingsLoading || (lbkEnabled && lbkLoading) || !status);
+    if (!show || !isReady) {
+        return <div ref={ref} className="ukr-badge-container" style={{ display: "none" }} />;
+    }
 
     const hasLbkTranslations = lbkEnabled && lbkData.translations.length > 0;
     const isLbkInstalled = hasLbkTranslations && lbkData.installed_any;
@@ -168,8 +244,6 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
         </>
     );
 
-    const hasDialogButton = typeof DialogButton !== "undefined" && !!DialogButton;
-
     return (
         <div
             ref={ref}
@@ -190,36 +264,47 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
                     box-shadow: 0 0 0 3px rgba(255,255,255,0.85), 0 4px 12px ${config.shadow} !important;
                 }
             `}</style>
-            {hasDialogButton ? (
-                <AccessibleDialogButton
-                    className="ukr-badge-button"
-                    focusable={isClickable}
-                    noFocusRing={true}
-                    aria-label={accessibleLabel}
-                    title={accessibleLabel}
-                    tabIndex={isClickable ? 0 : -1}
-                    onFocus={() => setIsFocused(true)}
-                    onBlur={() => setIsFocused(false)}
-                    onClick={handleActivate}
-                    style={buttonStyle}
-                >
-                    {content}
-                </AccessibleDialogButton>
-            ) : (
-                <Focusable
-                    noFocusRing={true}
-                    aria-label={accessibleLabel}
-                    title={accessibleLabel}
-                    role={isClickable ? "button" : undefined}
-                    tabIndex={isClickable ? 0 : -1}
-                    onActivate={handleActivate}
-                    onClick={handleActivate}
-                    onFocus={() => setIsFocused(true)}
-                    onBlur={() => setIsFocused(false)}
-                    style={buttonStyle}
-                >
-                    {content}
+            {isClickable ? (
+                <Focusable style={{ display: "flex", alignItems: "center" }} flow-children="row">
+                    {NativeButton ? (
+                        <NativeButton
+                            className="ukr-badge-button"
+                            type="button"
+                            aria-label={accessibleLabel}
+                            title={accessibleLabel}
+                            onFocus={() => setIsFocused(true)}
+                            onBlur={() => setIsFocused(false)}
+                            onClick={handleActivate}
+                            style={buttonStyle}
+                        >
+                            {content}
+                        </NativeButton>
+                    ) : (
+                        <Focusable
+                            role="button"
+                            aria-label={accessibleLabel}
+                            title={accessibleLabel}
+                            onActivate={handleActivate}
+                            onClick={handleActivate}
+                            onFocus={() => setIsFocused(true)}
+                            onBlur={() => setIsFocused(false)}
+                            style={buttonStyle}
+                        >
+                            {content}
+                        </Focusable>
+                    )}
                 </Focusable>
+            ) : (
+                <div
+                    role="button"
+                    aria-disabled="true"
+                    aria-label={accessibleLabel}
+                    title={accessibleLabel}
+                    tabIndex={-1}
+                    style={buttonStyle}
+                >
+                    {content}
+                </div>
             )}
         </div>
     );

@@ -6,13 +6,37 @@ const showModalSpy = vi.fn();
 
 vi.mock("@decky/api", () => ({ call: vi.fn() }));
 vi.mock("@decky/ui", () => ({
+  Button: (props: any) => {
+    const { focusable: _focusable, noFocusRing: _noFocusRing, children, ...rest } = props;
+    return React.createElement("button", rest, children);
+  },
   DialogButton: (props: any) => {
-    const { focusable, noFocusRing, children, ...rest } = props;
-    return React.createElement("button", { ...rest, "data-focusable": String(focusable) }, children);
+    const { focusable: _focusable, noFocusRing: _noFocusRing, children, ...rest } = props;
+    return React.createElement("button", rest, children);
   },
   Focusable: (props: any) => {
-    const { onActivate, children, ...rest } = props;
+    const { onActivate, noFocusRing: _noFocusRing, "flow-children": flowChildren, children, ...rest } = props;
+    if (flowChildren || rest.role !== "button") {
+      return React.createElement(
+        "div",
+        {
+          ...rest,
+          ...(flowChildren ? { "data-flow-children": flowChildren } : {}),
+        },
+        children
+      );
+    }
     return React.createElement("button", { ...rest, onClick: onActivate ?? rest.onClick }, children);
+  },
+  appDetailsClasses: { Header: "Header" },
+  appDetailsHeaderClasses: {
+    TopCapsule: "TopCapsule",
+    FullscreenEnterStart: "FullscreenEnterStart",
+    FullscreenEnterActive: "FullscreenEnterActive",
+    FullscreenEnterDone: "FullscreenEnterDone",
+    FullscreenExitStart: "FullscreenExitStart",
+    FullscreenExitActive: "FullscreenExitActive",
+    FullscreenExitDone: "FullscreenExitDone",
   },
   ModalRoot: ({ children }: any) => React.createElement("div", {}, children),
   DialogHeader: ({ children }: any) => React.createElement("div", {}, children),
@@ -236,10 +260,11 @@ describe("Badge component", () => {
 
     const { rerender } = render(React.createElement(Badge, { pAppId: "620", pAppName: "Portal 2" }));
     const clickableBtn = screen.getByRole("button");
+    expect(clickableBtn.parentElement).toHaveAttribute("data-flow-children", "row");
     expect(clickableBtn).toHaveAttribute("aria-label", expect.stringContaining("official"));
     expect(clickableBtn).toHaveAttribute("aria-label", expect.stringContaining("(LBK)"));
     expect(clickableBtn).toHaveAttribute("title", clickableBtn.getAttribute("aria-label"));
-    expect(clickableBtn).toHaveAttribute("tabindex", "0");
+    expect(clickableBtn).not.toHaveAttribute("tabindex", "-1");
 
     statusMock = { status: "NONE", url: null, loading: false };
     lbkMock = { data: { available: false, installed_any: false, translations: [] }, loading: false };
@@ -247,6 +272,8 @@ describe("Badge component", () => {
 
     const staticBtn = screen.getByRole("button");
     expect(staticBtn).toHaveAttribute("tabindex", "-1");
+    expect(staticBtn).toHaveAttribute("aria-disabled", "true");
+    expect(staticBtn.parentElement).not.toHaveAttribute("data-flow-children", "row");
     expect(staticBtn).toHaveAttribute("aria-label", expect.stringContaining("none"));
     fireEvent.click(staticBtn);
     expect(showModalSpy).not.toHaveBeenCalled();
