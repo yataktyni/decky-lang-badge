@@ -376,7 +376,7 @@ const LANGUAGE_MAP: Record<string, LanguageConfig> = Object.fromEntries(
 export const TROPHY_LANGUAGE: LanguageConfig = {
     code: "ru",
     steamBit: 8,
-    flag: "⬜🟦⬜",
+    flag: "🇺🇦",
     nativeName: "Трофейный",
     englishName: "Trophy (Russian)",
     communityLinks: [

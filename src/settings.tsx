@@ -1,9 +1,12 @@
 // src/settings.tsx
-import React, { FC, useState, useEffect, useRef } from "react";
+import React, { FC, useState, useEffect, useRef, useCallback } from "react";
 import {
     ButtonItem,
     DialogButton,
+    DialogButtonProps,
     Focusable,
+    GamepadButton,
+    GamepadEvent,
     PanelSection,
     PanelSectionRow,
     DropdownItem,
@@ -36,6 +39,13 @@ declare const __ADMIN_BUILD__: boolean | undefined;
 const IS_ADMIN_BUILD = typeof __ADMIN_BUILD__ !== "undefined" && Boolean(__ADMIN_BUILD__);
 
 type SettingsTab = "general" | "layout" | "info";
+const SETTINGS_TABS: SettingsTab[] = ["general", "layout", "info"];
+const BUMPER_LEFT = GamepadButton?.BUMPER_LEFT ?? 5;
+const BUMPER_RIGHT = GamepadButton?.BUMPER_RIGHT ?? 6;
+
+type AccessibleDialogButtonProps = DialogButtonProps &
+    Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, keyof DialogButtonProps>;
+const AccessibleDialogButton = DialogButton as React.ComponentType<AccessibleDialogButtonProps>;
 
 export const Settings: FC = () => {
     const {
@@ -46,6 +56,7 @@ export const Settings: FC = () => {
 
     const topRef = useRef<HTMLDivElement | null>(null);
     const timeoutsRef = useRef<Record<string, ReturnType<typeof setTimeout> | null>>({});
+    const focusTimerRef = useRef<{ raf?: number; timeout?: ReturnType<typeof setTimeout> }>({});
     const [activeTab, setActiveTab] = useState<SettingsTab>("general");
     const [trophyUnlocked, setTrophyUnlocked] = useState(isTrophyUnlocked);
     const [promoCode, setPromoCode] = useState("");
@@ -57,22 +68,48 @@ export const Settings: FC = () => {
     const [lbkInstallMsg, setLbkInstallMsg] = useState<{ text: string; isError: boolean } | null>(null);
     const { updateAvailable } = usePluginUpdate(true);
 
+    const resetScrollToTop = useCallback(() => {
+        try {
+            let el: HTMLElement | null = topRef.current?.parentElement ?? null;
+            while (el) {
+                if (el.scrollTop > 0) {
+                    el.scrollTop = 0;
+                }
+                el = el.parentElement;
+            }
+        } catch {
+            // ignore
+        }
+    }, []);
+
+    const focusTabButton = useCallback((tab: SettingsTab) => {
+        try {
+            if (focusTimerRef.current.raf && typeof cancelAnimationFrame === "function") {
+                cancelAnimationFrame(focusTimerRef.current.raf);
+            }
+            if (focusTimerRef.current.timeout) {
+                clearTimeout(focusTimerRef.current.timeout);
+            }
+            const runFocus = () => {
+                try {
+                    const btn = document.getElementById(`settings-tab-${tab}`) as HTMLElement | null;
+                    btn?.focus?.();
+                } catch {
+                    // ignore
+                }
+            };
+            if (typeof requestAnimationFrame === "function") {
+                focusTimerRef.current.raf = requestAnimationFrame(runFocus);
+            } else {
+                focusTimerRef.current.timeout = setTimeout(runFocus, 0);
+            }
+        } catch {
+            // ignore
+        }
+    }, []);
+
     // Ensure QAM panel always opens at the top instead of inheriting the plugin-list scroll offset
     useEffect(() => {
-        const resetScrollToTop = () => {
-            try {
-                let el: HTMLElement | null = topRef.current?.parentElement ?? null;
-                while (el) {
-                    if (el.scrollTop > 0) {
-                        el.scrollTop = 0;
-                    }
-                    el = el.parentElement;
-                }
-            } catch {
-                // ignore
-            }
-        };
-
         resetScrollToTop();
         const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(resetScrollToTop) : 0;
         const t1 = setTimeout(resetScrollToTop, 60);
@@ -83,7 +120,7 @@ export const Settings: FC = () => {
             clearTimeout(t1);
             clearTimeout(t2);
         };
-    }, []);
+    }, [resetScrollToTop]);
 
     useEffect(() => {
         let cancelled = false;
@@ -108,15 +145,83 @@ export const Settings: FC = () => {
         }
     }, [settings.offsetX, settings.offsetY, settings.storeOffsetX, settings.storeOffsetY]);
 
-    // Cleanup active slider debounce timers on unmount
+    // Cleanup active slider debounce and focus timers on unmount
     useEffect(() => {
         return () => {
             Object.values(timeoutsRef.current).forEach((timer) => {
                 if (timer) clearTimeout(timer);
             });
             timeoutsRef.current = {};
+            if (focusTimerRef.current.raf && typeof cancelAnimationFrame === "function") {
+                cancelAnimationFrame(focusTimerRef.current.raf);
+            }
+            if (focusTimerRef.current.timeout) {
+                clearTimeout(focusTimerRef.current.timeout);
+            }
         };
     }, []);
+
+    const selectTab = useCallback((nextTab: SettingsTab, shouldFocus = false) => {
+        setActiveTab(nextTab);
+        resetScrollToTop();
+        if (shouldFocus) {
+            focusTabButton(nextTab);
+        }
+    }, [resetScrollToTop, focusTabButton]);
+
+    const stepTab = useCallback((delta: -1 | 1) => {
+        setActiveTab((prev) => {
+            const idx = SETTINGS_TABS.indexOf(prev);
+            const next = SETTINGS_TABS[(idx + delta + SETTINGS_TABS.length) % SETTINGS_TABS.length];
+            resetScrollToTop();
+            focusTabButton(next);
+            return next;
+        });
+    }, [resetScrollToTop, focusTabButton]);
+
+    const handleRootButtonDown = useCallback((evt: GamepadEvent) => {
+        const button = evt?.detail?.button;
+        if (button === BUMPER_LEFT) {
+            evt.preventDefault?.();
+            evt.stopPropagation?.();
+            stepTab(-1);
+        } else if (button === BUMPER_RIGHT) {
+            evt.preventDefault?.();
+            evt.stopPropagation?.();
+            stepTab(1);
+        }
+    }, [stepTab]);
+
+    const handleRootKeyDown = useCallback((evt: React.KeyboardEvent<HTMLDivElement>) => {
+        const target = evt.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+            return;
+        }
+        if (evt.key === "[" || evt.key === "PageUp") {
+            evt.preventDefault();
+            stepTab(-1);
+        } else if (evt.key === "]" || evt.key === "PageDown") {
+            evt.preventDefault();
+            stepTab(1);
+        }
+    }, [stepTab]);
+
+    const handleTabKeyDown = useCallback((evt: React.KeyboardEvent<HTMLButtonElement>) => {
+        if (evt.key === "ArrowLeft") {
+            evt.preventDefault();
+            stepTab(-1);
+        } else if (evt.key === "ArrowRight") {
+            evt.preventDefault();
+            stepTab(1);
+        } else if (evt.key === "Home") {
+            evt.preventDefault();
+            selectTab("general", true);
+        } else if (evt.key === "End") {
+            evt.preventDefault();
+            selectTab("info", true);
+        }
+    }, [stepTab, selectTab]);
 
     const resolvedTargetLang = resolveTargetLanguage(settings.targetLanguage);
     const isUkrainianTarget = Boolean(resolvedTargetLang.hasUkrainianCommunity);
@@ -207,9 +312,9 @@ export const Settings: FC = () => {
 
     const tabButtonStyle = (tab: SettingsTab): React.CSSProperties => ({
         flex: 1,
-        minWidth: "unset",
+        minWidth: 0,
         minHeight: "30px",
-        padding: "5px 4px",
+        padding: "5px 3px",
         fontSize: "11px",
         fontWeight: 700,
         borderRadius: "6px",
@@ -217,7 +322,24 @@ export const Settings: FC = () => {
         color: activeTab === tab ? "#ffffff" : "rgba(255,255,255,0.72)",
         border: activeTab === tab ? "1px solid rgba(255,255,255,0.35)" : "1px solid transparent",
         textAlign: "center",
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
     });
+
+    const bumperBadgeStyle: React.CSSProperties = {
+        flex: "0 0 auto",
+        padding: "3px 5px",
+        fontSize: "10px",
+        fontWeight: 700,
+        borderRadius: "4px",
+        background: "rgba(255,255,255,0.12)",
+        border: "1px solid rgba(255,255,255,0.22)",
+        color: "rgba(255,255,255,0.85)",
+        lineHeight: 1.1,
+        cursor: "pointer",
+        userSelect: "none",
+    };
 
     if (loading) {
         return (
@@ -235,50 +357,119 @@ export const Settings: FC = () => {
     }
 
     return (
-        <>
+        <Focusable
+            onButtonDown={handleRootButtonDown}
+            onKeyDown={handleRootKeyDown}
+            style={{ width: "100%" }}
+        >
+            <style>{`
+                .dlb-focus-btn.gpfocus,
+                .dlb-focus-btn:focus-visible {
+                    outline: 2px solid #ffffff !important;
+                    outline-offset: 2px !important;
+                    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.35) !important;
+                }
+            `}</style>
             <div ref={topRef} style={{ height: 0, width: 0, overflow: "hidden" }} />
 
-            {/* Compact Tab Bar (avoids long vertical scrolling in QAM) */}
+            {/* Compact Tab Bar (L1/R1 + D-pad navigation, avoids long vertical scrolling in QAM) */}
             <PanelSection>
                 <PanelSectionRow>
-                    <Focusable
-                        flow-children="row"
-                        style={{ display: "flex", gap: "6px", width: "100%", paddingBottom: "4px" }}
+                    <div
+                        style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "4px",
+                            width: "100%",
+                            paddingBottom: "4px",
+                        }}
                     >
-                        <DialogButton style={tabButtonStyle("general")} onClick={() => setActiveTab("general")}>
-                            {`⚙️ ${t("tab_general", lang)}`}
-                        </DialogButton>
-                        <DialogButton style={tabButtonStyle("layout")} onClick={() => setActiveTab("layout")}>
-                            {`📍 ${t("tab_layout", lang)}`}
-                        </DialogButton>
-                        <DialogButton
-                            style={{ ...tabButtonStyle("info"), position: "relative" }}
-                            onClick={() => setActiveTab("info")}
+                        <span
+                            data-testid="tab-bumper-left"
+                            aria-hidden="true"
+                            onClick={() => stepTab(-1)}
+                            style={bumperBadgeStyle}
                         >
-                            {`🔗 ${t("tab_info", lang)}`}
-                            {updateAvailable && (
-                                <span
-                                    data-testid="info-tab-update-dot"
-                                    style={{
-                                        position: "absolute",
-                                        top: "4px",
-                                        right: "5px",
-                                        width: "7px",
-                                        height: "7px",
-                                        borderRadius: "50%",
-                                        background: "#facc15",
-                                        boxShadow: "0 0 6px rgba(250, 204, 21, 0.9)",
-                                    }}
-                                />
-                            )}
-                        </DialogButton>
-                    </Focusable>
+                            L1
+                        </span>
+                        <Focusable
+                            role="tablist"
+                            aria-label={t("settings_title", lang)}
+                            flow-children="row"
+                            style={{ display: "flex", gap: "4px", flex: 1, minWidth: 0 }}
+                        >
+                            <AccessibleDialogButton
+                                id="settings-tab-general"
+                                role="tab"
+                                aria-selected={activeTab === "general"}
+                                aria-controls="settings-tabpanel-general"
+                                tabIndex={activeTab === "general" ? 0 : -1}
+                                className="dlb-focus-btn"
+                                style={tabButtonStyle("general")}
+                                onKeyDown={handleTabKeyDown}
+                                onClick={() => selectTab("general", false)}
+                            >
+                                {`⚙️ ${t("tab_general", lang)}`}
+                            </AccessibleDialogButton>
+                            <AccessibleDialogButton
+                                id="settings-tab-layout"
+                                role="tab"
+                                aria-selected={activeTab === "layout"}
+                                aria-controls="settings-tabpanel-layout"
+                                tabIndex={activeTab === "layout" ? 0 : -1}
+                                className="dlb-focus-btn"
+                                style={tabButtonStyle("layout")}
+                                onKeyDown={handleTabKeyDown}
+                                onClick={() => selectTab("layout", false)}
+                            >
+                                {`📍 ${t("tab_layout", lang)}`}
+                            </AccessibleDialogButton>
+                            <AccessibleDialogButton
+                                id="settings-tab-info"
+                                role="tab"
+                                aria-selected={activeTab === "info"}
+                                aria-controls="settings-tabpanel-info"
+                                tabIndex={activeTab === "info" ? 0 : -1}
+                                className="dlb-focus-btn"
+                                style={{ ...tabButtonStyle("info"), position: "relative" }}
+                                onKeyDown={handleTabKeyDown}
+                                onClick={() => selectTab("info", false)}
+                            >
+                                {`🔗 ${t("tab_info", lang)}`}
+                                {updateAvailable && (
+                                    <span
+                                        data-testid="info-tab-update-dot"
+                                        aria-hidden="true"
+                                        style={{
+                                            position: "absolute",
+                                            top: "4px",
+                                            right: "5px",
+                                            width: "7px",
+                                            height: "7px",
+                                            borderRadius: "50%",
+                                            background: "#facc15",
+                                            boxShadow: "0 0 6px rgba(250, 204, 21, 0.9)",
+                                        }}
+                                    />
+                                )}
+                            </AccessibleDialogButton>
+                        </Focusable>
+                        <span
+                            data-testid="tab-bumper-right"
+                            aria-hidden="true"
+                            onClick={() => stepTab(1)}
+                            style={bumperBadgeStyle}
+                        >
+                            R1
+                        </span>
+                    </div>
                 </PanelSectionRow>
             </PanelSection>
 
             {/* Tab 1: General + LBK (when Ukrainian) */}
             {activeTab === "general" && (
-                <PanelSection title={`${resolvedTargetLang.flag} ${t("tab_general", lang)}`}>
+                <div role="tabpanel" id="settings-tabpanel-general" aria-labelledby="settings-tab-general">
+                    <PanelSection title={`${resolvedTargetLang.flag} ${t("tab_general", lang)}`}>
                     <PanelSectionRow>
                         <DropdownItem
                             label={t("target_language", lang)}
@@ -366,25 +557,31 @@ export const Settings: FC = () => {
 
                             {lbkInstallMsg && (
                                 <PanelSectionRow>
-                                    <div style={{
-                                        fontSize: "12px",
-                                        fontWeight: 700,
-                                        textAlign: "center",
-                                        width: "100%",
-                                        color: lbkInstallMsg.isError ? "#f87171" : "#4ade80",
-                                    }}>
+                                    <div
+                                        role="status"
+                                        aria-live="polite"
+                                        style={{
+                                            fontSize: "12px",
+                                            fontWeight: 700,
+                                            textAlign: "center",
+                                            width: "100%",
+                                            color: lbkInstallMsg.isError ? "#f87171" : "#4ade80",
+                                        }}
+                                    >
                                         {lbkInstallMsg.text}
                                     </div>
                                 </PanelSectionRow>
                             )}
                         </>
                     )}
-                </PanelSection>
+                    </PanelSection>
+                </div>
             )}
 
             {/* Tab 2: Layout & Positioning */}
             {activeTab === "layout" && (
-                <PanelSection title={`📍 ${t("tab_layout", lang)}`}>
+                <div role="tabpanel" id="settings-tabpanel-layout" aria-labelledby="settings-tab-layout">
+                    <PanelSection title={`📍 ${t("tab_layout", lang)}`}>
                     <PanelSectionRow>
                         <DropdownItem
                             label={t("badge_position", lang)}
@@ -455,15 +652,16 @@ export const Settings: FC = () => {
                             </PanelSectionRow>
                         </>
                     )}
-                </PanelSection>
+                    </PanelSection>
+                </div>
             )}
 
             {/* Tab 3: Info, Guides, Credits & Version */}
             {activeTab === "info" && (
-                <>
+                <div role="tabpanel" id="settings-tabpanel-info" aria-labelledby="settings-tab-info">
                     {!trophyUnlocked && <PanelSection title={t("promo_code", lang)}>
                         <PanelSectionRow><TextField label={t("promo_code", lang)} value={promoCode} onChange={(event) => setPromoCode(event.target.value)} /></PanelSectionRow>
-                        <PanelSectionRow><ButtonItem disabled={promoLoading || !promoCode.trim()} onClick={async () => {
+                        <PanelSectionRow><ButtonItem layout="below" bottomSeparator="none" disabled={promoLoading || !promoCode.trim()} onClick={async () => {
                             setPromoLoading(true);
                             try {
                                 const success = await redeemPromo(promoCode);
@@ -472,14 +670,14 @@ export const Settings: FC = () => {
                             } catch { setPromoMessage(t("promo_failed", lang)); }
                             finally { setPromoLoading(false); }
                         }}>{t("promo_activate", lang)}</ButtonItem></PanelSectionRow>
-                        {promoMessage && <PanelSectionRow><span role="status">{promoMessage}</span></PanelSectionRow>}
+                        {promoMessage && <PanelSectionRow><span role="status" aria-live="polite">{promoMessage}</span></PanelSectionRow>}
                     </PanelSection>}
                     <LinksSection lang={lang} openUrl={openUrl} targetLang={resolvedTargetLang} />
-                </>
+                </div>
             )}
 
             {/* Support / Donate card is always visible on every tab */}
             <DonateCard lang={lang} openUrl={openUrl} />
-        </>
+        </Focusable>
     );
 };

@@ -14,13 +14,13 @@ A **Decky Loader** plugin for Steam Deck that displays game localization badges 
 ### ✨ Features
 
 - **🌐 29 Steam Languages + Full UI Translation**: automatically detects your Steam Deck UI language (or lets you pick any of 29 languages manually) and translates the entire plugin interface and badge statuses.
-- **⬜🟦⬜ Optional Trophy Language**: redeem a promotional code in the Info tab to check official Russian support and released community translations from [claude-rus-hub](https://github.com/e24x5-Fox/claude-rus-hub), matched by Steam AppID. Its catalog covers only some games; installation and Steam Deck compatibility are not guaranteed.
+- **🇺🇦 Optional Trophy Language**: redeem a promotional code in the Info tab to check official Russian support and released community translations from [claude-rus-hub](https://github.com/e24x5-Fox/claude-rus-hub), matched by Steam AppID. Its catalog covers only some games; installation and Steam Deck compatibility are not guaranteed.
 - **🖼️ Library & Home Cover Badges**: compact corner badges on game covers using instant local Steam `bitfield_supported_languages` detection (zero API spam), compatible with Home, Library, Search, Carousel/Gallery themes, and configurable to any of the 4 corners.
 - **🎮 Game Page Badge**: clear status indicator (**Official**, **Installed**, **Community**, **None**) with customizable position, X/Y offsets, and automatic ProtonDB badge avoidance.
 - **🛒 Steam Store Overlay**: displays a localization badge on game pages and supported Store and wishlist covers in Gaming Mode. Cover badges require both Store and thumbnail badges to be enabled. They show official support, available LBK translations, and previously cached community results; uncached official results load gradually as covers become visible.
 - **🧩 Deep Ukrainian Community Integration (for 🇺🇦)**: detects local [LBK Launcher](https://lbklauncher.com/) database (`lbk.db`) & installed translations, shows `✓` (installed), `⬆` (translation update available), and `🎙` (voiceover available), opens an in-Steam modal with team/version/progress details, launches LBK Launcher visibly inside Gaming Mode, and supports 1-click installation right from settings (Flatpak on SteamOS with automatic Linux AppImage fallback); falls back to [Kuli.com.ua](https://kuli.com.ua/).
 - **🌍 Community Portals**: quick links in the Info tab for selected translation communities and guides for the chosen language.
-- **🧭 Compact 3-Tab Settings UI**: organized into **General**, **Layout**, and **Info** tabs so you never have to scroll through long lists in the Quick Access Menu.
+- **🧭 Compact 3-Tab Settings UI**: organized into **General**, **Layout**, and **Info** tabs with `L1`/`R1` bumper tab switching and full gamepad/focus navigation so you never have to scroll through long lists in the Quick Access Menu.
 
 ### 🌐 Supported Languages (29)
 
@@ -119,13 +119,13 @@ pytest -q
 ### ✨ Можливості
 
 - **🌐 29 мов Steam + повний переклад інтерфейсу**: автоматичне визначення мови Steam Deck або ручний вибір у налаштуваннях; інтерфейс плагіна та підписи статусів одразу перекладаються на вибрану мову.
-- **⬜🟦⬜ Додаткова трофейна мова**: введіть промокод у вкладці «Інфо» для перевірки офіційної російської підтримки та випущених перекладів спільноти з [claude-rus-hub](https://github.com/e24x5-Fox/claude-rus-hub) за Steam AppID. Каталог охоплює лише частину ігор; встановлення та сумісність зі Steam Deck не гарантовані.
+- **🇺🇦 Додаткова трофейна мова**: введіть промокод у вкладці «Інфо» для перевірки офіційної російської підтримки та випущених перекладів спільноти з [claude-rus-hub](https://github.com/e24x5-Fox/claude-rus-hub) за Steam AppID. Каталог охоплює лише частину ігор; встановлення та сумісність зі Steam Deck не гарантовані.
 - **🖼️ Мініатюри у Бібліотеці та на Головній**: компактні позначки на обкладинках ігор із миттєвою локальною перевіркою через `bitfield_supported_languages` Steam (працює на Головній, у Бібліотеці, Пошуку та з темами каруселі/галереї, вибір будь-якого з 4 кутів).
 - **🎮 Бейдж на сторінці гри**: чіткий статус (**Офіційна**, **Встановлено**, **Спільнота**, **Відсутня**) із гнучкими координатами X/Y та автоматичним уникненням накладання на ProtonDB.
 - **🛒 Відображення в Steam Store**: показує бейдж локалізації на сторінках ігор і підтримуваних обкладинках магазину та списку бажаного в Gaming Mode. Для бейджів на обкладинках потрібно ввімкнути відображення і в магазині, і на мініатюрах. Вони показують офіційну підтримку, доступні переклади LBK та раніше закешовані результати спільноти; незакешовані офіційні результати завантажуються поступово для видимих обкладинок.
 - **🧩 Інтеграція з LBK Launcher та Kuli.com.ua (для 🇺🇦)**: читає локальну базу `lbk.db` і встановлені українізатори, показує `✓` (встановлено), `⬆` (є оновлення перекладу) та `🎙` (є українська озвучка), відкриває модальне вікно з командами/прогресом, запускає LBK Launcher прямо в Gaming Mode та вміє встановлювати LBK Launcher в один клік із налаштувань плагіна (Flatpak на SteamOS з автоматичним резервом на Linux AppImage).
 - **🌍 Портали спільнот**: швидкі посилання у вкладці «Інфо» на окремі спільноти перекладачів та посібники для вибраної мови.
-- **🧭 Компактні налаштування у 3 табах**: **Загальні**, **Позиція**, **Інфо** без нескінченного скролу в Quick Access Menu.
+- **🧭 Компактні налаштування у 3 табах**: **Загальні**, **Позиція**, **Інфо** з перемиканням табів кнопками `L1`/`R1` та повноцінною геймпад/фокус-навігацією без нескінченного скролу в Quick Access Menu.
 
 ### 📥 Встановлення
 

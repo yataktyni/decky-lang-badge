@@ -4,6 +4,7 @@ import {
     DialogBody,
     DialogButton,
     DialogHeader,
+    Focusable,
     ModalRoot,
 } from "@decky/ui";
 import { FaCheckCircle, FaDownload, FaExternalLinkAlt, FaMicrophone, FaTrophy } from "react-icons/fa";
@@ -53,12 +54,12 @@ export const LbkModal: FC<LbkModalProps> = ({
         <ModalRoot onCancel={closeModal} closeModal={closeModal}>
             <DialogHeader>
                 <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <span>🇺🇦</span>
+                    <span aria-hidden="true">🇺🇦</span>
                     <span>{gameName || t("lbk_modal_title", lang)}</span>
                 </div>
             </DialogHeader>
             <DialogBody>
-                <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "8px" }}>
+                <Focusable style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "8px" }}>
                     <div style={{ fontSize: "13px", opacity: 0.85 }}>
                         {t("lbk_available_translations", lang)}
                     </div>
@@ -98,7 +99,7 @@ export const LbkModal: FC<LbkModalProps> = ({
                                         fontSize: "12px",
                                         fontWeight: 700,
                                     }}>
-                                        <FaCheckCircle size={12} />
+                                        <FaCheckCircle size={12} aria-hidden="true" />
                                         {tr.has_update
                                             ? `${t("lbk_update_available", lang)}${tr.installed_version && tr.version ? ` (v${tr.installed_version} → v${tr.version})` : ""}`
                                             : t("lbk_installed", lang)}
@@ -110,14 +111,14 @@ export const LbkModal: FC<LbkModalProps> = ({
                                 <span>{t("lbk_text_progress", lang)}: {tr.translation_progress}%</span>
                                 {tr.has_voice && (
                                     <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                                        <FaMicrophone size={11} />
+                                        <FaMicrophone size={11} aria-hidden="true" />
                                         {t("lbk_voice", lang)}
                                         {tr.voice_progress !== null ? ` ${tr.voice_progress}%` : ""}
                                     </span>
                                 )}
                                 {tr.has_achievements && (
                                     <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                                        <FaTrophy size={11} />
+                                        <FaTrophy size={11} aria-hidden="true" />
                                         {t("lbk_achievements", lang)}
                                     </span>
                                 )}
@@ -137,7 +138,7 @@ export const LbkModal: FC<LbkModalProps> = ({
                                     padding: "8px 12px",
                                 }}
                             >
-                                <FaDownload size={14} />
+                                <FaDownload size={14} aria-hidden="true" />
                                 <span>
                                     {launchingId === tr.id
                                         ? t("lbk_launching", lang)
@@ -150,17 +151,21 @@ export const LbkModal: FC<LbkModalProps> = ({
                     ))}
 
                     {feedback && (
-                        <div style={{
-                            fontSize: "12px",
-                            fontWeight: 700,
-                            textAlign: "center",
-                            color: feedback.isError ? "#f87171" : "#4ade80",
-                        }}>
+                        <div
+                            role="status"
+                            aria-live="polite"
+                            style={{
+                                fontSize: "12px",
+                                fontWeight: 700,
+                                textAlign: "center",
+                                color: feedback.isError ? "#f87171" : "#4ade80",
+                            }}
+                        >
                             {feedback.msg}
                         </div>
                     )}
 
-                    <div style={{ display: "flex", gap: "10px", marginTop: "4px" }}>
+                    <Focusable flow-children="row" style={{ display: "flex", gap: "10px", marginTop: "4px" }}>
                         {kuliUrl && (
                             <DialogButton
                                 onClick={() => {
@@ -175,7 +180,7 @@ export const LbkModal: FC<LbkModalProps> = ({
                                     gap: "8px",
                                 }}
                             >
-                                <FaExternalLinkAlt size={13} />
+                                <FaExternalLinkAlt size={13} aria-hidden="true" />
                                 <span>{t("kuli_website", lang)}</span>
                             </DialogButton>
                         )}
@@ -185,7 +190,7 @@ export const LbkModal: FC<LbkModalProps> = ({
                         >
                             {t("close", lang)}
                         </DialogButton>
-                    </div>
+                    </Focusable>
 
                     <div style={{
                         fontSize: "11px",
@@ -196,7 +201,7 @@ export const LbkModal: FC<LbkModalProps> = ({
                     }}>
                         {t("lbk_modal_attribution", lang)}
                     </div>
-                </div>
+                </Focusable>
             </DialogBody>
         </ModalRoot>
     );

@@ -202,4 +202,53 @@ describe("Badge component", () => {
     expect(screen.getByText("🇵🇱")).toBeInTheDocument();
     expect(screen.getByText("official")).toBeInTheDocument();
   });
+
+  it("exposes accessible aria-label/title in Icon Only mode and disables activation when non-clickable", () => {
+    settingsMock.badgeType = "default";
+    statusMock = { status: "OFFICIAL", url: null, loading: false };
+    lbkMock = {
+      data: {
+        available: true,
+        installed_any: false,
+        has_update_any: false,
+        translations: [
+          {
+            id: "1",
+            slug: "portal-2",
+            name: "Portal 2",
+            team: "Studio UA",
+            version: "1.0",
+            status: "released",
+            translation_progress: 100,
+            voice_progress: null,
+            has_voice: false,
+            has_achievements: false,
+            ai: null,
+            installed: false,
+            installed_version: null,
+            deep_link: "lbk://games/portal-2/Studio%20UA",
+          },
+        ],
+      },
+      loading: false,
+    };
+
+    const { rerender } = render(React.createElement(Badge, { pAppId: "620", pAppName: "Portal 2" }));
+    const clickableBtn = screen.getByRole("button");
+    expect(clickableBtn).toHaveAttribute("aria-label", expect.stringContaining("official"));
+    expect(clickableBtn).toHaveAttribute("aria-label", expect.stringContaining("(LBK)"));
+    expect(clickableBtn).toHaveAttribute("title", clickableBtn.getAttribute("aria-label"));
+    expect(clickableBtn).toHaveAttribute("tabindex", "0");
+
+    statusMock = { status: "NONE", url: null, loading: false };
+    lbkMock = { data: { available: false, installed_any: false, translations: [] }, loading: false };
+    rerender(React.createElement(Badge, { pAppId: "620", pAppName: "Portal 2" }));
+
+    const staticBtn = screen.getByRole("button");
+    expect(staticBtn).toHaveAttribute("tabindex", "-1");
+    expect(staticBtn).toHaveAttribute("aria-label", expect.stringContaining("none"));
+    fireEvent.click(staticBtn);
+    expect(showModalSpy).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
+  });
 });

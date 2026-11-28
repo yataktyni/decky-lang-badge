@@ -45,7 +45,7 @@ const LinkButton: FC<{ onClick: () => void; icon: React.ReactNode; label: string
     <PanelSectionRow>
         <ButtonItem layout="below" bottomSeparator="none" onClick={onClick} disabled={disabled}>
             <div style={{ display: "flex", alignItems: "center", gap: "10px", justifyContent: "center", minHeight: "22px", width: "100%" }}>
-                {icon}
+                <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center" }}>{icon}</span>
                 <span style={{ textAlign: "center", display: "inline-block", whiteSpace: "normal", overflowWrap: "anywhere" }}>{label}</span>
             </div>
         </ButtonItem>
@@ -218,22 +218,26 @@ export const LinksSection: FC<LinksSectionProps> = ({ lang, openUrl, targetLang 
 
             {updateFeedback && activeFeedbackStyle && (
                 <PanelSectionRow>
-                    <div style={{
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        lineHeight: 1.35,
-                        color: activeFeedbackStyle.color,
-                        background: activeFeedbackStyle.bg,
-                        border: activeFeedbackStyle.border,
-                        borderRadius: "6px",
-                        width: "100%",
-                        boxSizing: "border-box",
-                        textAlign: "center",
-                        overflowWrap: "anywhere",
-                        marginTop: "10px",
-                        marginBottom: "4px",
-                        padding: "7px 10px",
-                    }}>
+                    <div
+                        role="status"
+                        aria-live="polite"
+                        style={{
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            lineHeight: 1.35,
+                            color: activeFeedbackStyle.color,
+                            background: activeFeedbackStyle.bg,
+                            border: activeFeedbackStyle.border,
+                            borderRadius: "6px",
+                            width: "100%",
+                            boxSizing: "border-box",
+                            textAlign: "center",
+                            overflowWrap: "anywhere",
+                            marginTop: "10px",
+                            marginBottom: "4px",
+                            padding: "7px 10px",
+                        }}
+                    >
                         {updateFeedback.text}
                     </div>
                 </PanelSectionRow>

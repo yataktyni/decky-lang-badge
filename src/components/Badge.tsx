@@ -3,9 +3,14 @@ import React, { useState, useRef } from "react";
 import { FaCheckCircle, FaInfoCircle, FaTimesCircle } from "react-icons/fa";
 import {
     DialogButton,
+    DialogButtonProps,
     Focusable,
     showModal,
 } from "@decky/ui";
+
+type AccessibleDialogButtonProps = DialogButtonProps &
+    Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, keyof DialogButtonProps>;
+const AccessibleDialogButton = DialogButton as React.ComponentType<AccessibleDialogButtonProps>;
 
 import { useAppId } from "../hooks/useAppId";
 import { useSettings } from "../hooks/useSettings";
@@ -71,6 +76,7 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
     const label = badgeType === "full" ? t(labelKey, lang) : "";
     const isClickable = !!kuliUrl || hasLbkTranslations;
     const clickUrl = kuliUrl || "";
+    const accessibleLabel = `${targetLang.nativeName}: ${t(labelKey, lang)}${hasLbkTranslations ? ` (${lbkPillLabel})` : ""}`;
 
     const style: React.CSSProperties = {
         position: "absolute",
@@ -95,6 +101,7 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
     };
 
     const handleActivate = (e?: any) => {
+        if (!isClickable) return;
         e?.stopPropagation?.();
         if (hasLbkTranslations && typeof showModal === "function") {
             showModal(
@@ -140,8 +147,8 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
 
     const content = (
         <>
-            <span style={{ fontSize: "20px", lineHeight: "1" }}>{targetLang.flag}</span>
-            <BadgeIcon size={16} />
+            <span aria-hidden="true" style={{ fontSize: "20px", lineHeight: "1" }}>{targetLang.flag}</span>
+            <BadgeIcon size={16} aria-hidden="true" />
             {label && <span>{label}</span>}
             {hasLbkTranslations && (
                 <span
@@ -176,25 +183,35 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
                     outline: none !important;
                 }
                 .ukr-badge-button:hover,
-                .ukr-badge-button.gpfocus {
+                .ukr-badge-button.gpfocus,
+                .ukr-badge-button:focus-visible {
                     filter: brightness(1.12);
                     transform: scale(1.05) !important;
                     box-shadow: 0 0 0 3px rgba(255,255,255,0.85), 0 4px 12px ${config.shadow} !important;
                 }
             `}</style>
             {hasDialogButton ? (
-                <DialogButton
+                <AccessibleDialogButton
                     className="ukr-badge-button"
                     focusable={isClickable}
                     noFocusRing={true}
+                    aria-label={accessibleLabel}
+                    title={accessibleLabel}
+                    tabIndex={isClickable ? 0 : -1}
+                    onFocus={() => setIsFocused(true)}
+                    onBlur={() => setIsFocused(false)}
                     onClick={handleActivate}
                     style={buttonStyle}
                 >
                     {content}
-                </DialogButton>
+                </AccessibleDialogButton>
             ) : (
                 <Focusable
                     noFocusRing={true}
+                    aria-label={accessibleLabel}
+                    title={accessibleLabel}
+                    role={isClickable ? "button" : undefined}
+                    tabIndex={isClickable ? 0 : -1}
                     onActivate={handleActivate}
                     onClick={handleActivate}
                     onFocus={() => setIsFocused(true)}

@@ -39,6 +39,7 @@ describe("languages registry", () => {
     expect(en.code).toBe("en");
     expect(en.flag).toBe("🇬🇧");
     expect(resolveTargetLanguage("ru").steamBit).toBe(8);
+    expect(resolveTargetLanguage("ru").flag).toBe("🇺🇦");
   });
 
   it("matches Steam Store supported_languages accurately including regional variants", () => {

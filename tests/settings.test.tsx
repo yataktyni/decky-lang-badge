@@ -47,9 +47,45 @@ vi.mock("../src/components/DonateCard", () => ({
 }));
 
 vi.mock("@decky/ui", () => ({
-  ButtonItem: ({ children, onClick }: any) => React.createElement("button", { onClick }, children),
-  DialogButton: ({ children, onClick }: any) => React.createElement("button", { onClick }, children),
-  Focusable: ({ children }: any) => React.createElement("div", {}, children),
+  GamepadButton: { BUMPER_LEFT: 5, BUMPER_RIGHT: 6 },
+  ButtonItem: ({ children, onClick, disabled }: any) =>
+    React.createElement("button", { onClick, disabled }, children),
+  DialogButton: ({
+    children,
+    focusable: _focusable,
+    noFocusRing: _noFocusRing,
+    onButtonDown: _onButtonDown,
+    onGamepadFocus: _onGamepadFocus,
+    onGamepadBlur: _onGamepadBlur,
+    ...rest
+  }: any) => React.createElement("button", rest, children),
+  Focusable: ({
+    children,
+    onButtonDown,
+    onActivate: _onActivate,
+    noFocusRing: _noFocusRing,
+    "flow-children": flowChildren,
+    ...rest
+  }: any) => {
+    const ref = React.useRef<HTMLDivElement | null>(null);
+    React.useEffect(() => {
+      const el = ref.current;
+      if (!el || !onButtonDown) return;
+      const handler = (evt: Event) => onButtonDown(evt);
+      el.addEventListener("decky-button-down", handler);
+      return () => el.removeEventListener("decky-button-down", handler);
+    }, [onButtonDown]);
+
+    return React.createElement(
+      "div",
+      {
+        ref,
+        ...(flowChildren ? { "data-flow-children": flowChildren } : {}),
+        ...rest,
+      },
+      children
+    );
+  },
   PanelSection: ({ children, title }: any) => React.createElement("section", { "data-title": title }, children),
   PanelSectionRow: ({ children }: any) => React.createElement("div", {}, children),
   DropdownItem: ({ label, rgOptions }: any) => React.createElement("div", { "data-options": JSON.stringify(rgOptions) }, `dropdown:${label}`),
@@ -107,7 +143,7 @@ describe("Settings component", () => {
     fireEvent.click(screen.getByText("promo_activate"));
     await waitFor(() => expect(localStorage.getItem("decky_trophy_unlocked")).toBe("1"));
     fireEvent.click(screen.getByText(/tab_general/));
-    expect(screen.getByText("dropdown:target_language").getAttribute("data-options")).toContain("Трофейный");
+    expect(screen.getByText("dropdown:target_language").getAttribute("data-options")).toContain("🇺🇦 Трофейный");
   });
 
   it("shows spinner while loading", () => {
@@ -176,5 +212,92 @@ describe("Settings component", () => {
     });
     rerender(React.createElement(Settings));
     expect(screen.queryByTestId("info-tab-update-dot")).not.toBeInTheDocument();
+  });
+
+  it("cycles tabs forward on R1 (BUMPER_RIGHT) even from nested controls", () => {
+    useSettingsMock.mockReturnValue(makeSettingsState());
+    render(React.createElement(Settings));
+
+    const nestedEl = screen.getByText("dropdown:target_language");
+    fireEvent(nestedEl, new CustomEvent("decky-button-down", { detail: { button: 6 }, bubbles: true }));
+    expect(screen.getByText("dropdown:badge_position")).toBeInTheDocument();
+
+    const layoutChild = screen.getByText("slider:x_offset");
+    fireEvent(layoutChild, new CustomEvent("decky-button-down", { detail: { button: 6 }, bubbles: true }));
+    expect(screen.getByText("links-en")).toBeInTheDocument();
+
+    const infoChild = screen.getByText("links-en");
+    fireEvent(infoChild, new CustomEvent("decky-button-down", { detail: { button: 6 }, bubbles: true }));
+    expect(screen.getByText("dropdown:target_language")).toBeInTheDocument();
+  });
+
+  it("cycles tabs backward on L1 (BUMPER_LEFT) with wrap-around", () => {
+    useSettingsMock.mockReturnValue(makeSettingsState());
+    render(React.createElement(Settings));
+
+    const nestedEl = screen.getByText("dropdown:target_language");
+    fireEvent(nestedEl, new CustomEvent("decky-button-down", { detail: { button: 5 }, bubbles: true }));
+    expect(screen.getByText("links-en")).toBeInTheDocument();
+
+    fireEvent(screen.getByText("links-en"), new CustomEvent("decky-button-down", { detail: { button: 5 }, bubbles: true }));
+    expect(screen.getByText("dropdown:badge_position")).toBeInTheDocument();
+
+    fireEvent(screen.getByText("slider:x_offset"), new CustomEvent("decky-button-down", { detail: { button: 5 }, bubbles: true }));
+    expect(screen.getByText("dropdown:target_language")).toBeInTheDocument();
+  });
+
+  it("cycles tabs when clicking L1 and R1 pill indicators", () => {
+    useSettingsMock.mockReturnValue(makeSettingsState());
+    render(React.createElement(Settings));
+
+    fireEvent.click(screen.getByTestId("tab-bumper-right"));
+    expect(screen.getByText("dropdown:badge_position")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("tab-bumper-left"));
+    expect(screen.getByText("dropdown:target_language")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("tab-bumper-left"));
+    expect(screen.getByText("links-en")).toBeInTheDocument();
+  });
+
+  it("switches tabs on '[' and ']' outside inputs, but ignores typing inside promo input", () => {
+    useSettingsMock.mockReturnValue(makeSettingsState());
+    render(React.createElement(Settings));
+
+    const tabPanel = screen.getByRole("tabpanel");
+    fireEvent.keyDown(tabPanel, { key: "]" });
+    expect(screen.getByText("dropdown:badge_position")).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("tabpanel"), { key: "]" });
+    expect(screen.getByText("links-en")).toBeInTheDocument();
+
+    const promoInput = screen.getByLabelText("promo_code");
+    fireEvent.keyDown(promoInput, { key: "[" });
+    expect(screen.getByText("links-en")).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("tabpanel"), { key: "[" });
+    expect(screen.getByText("dropdown:badge_position")).toBeInTheDocument();
+  });
+
+  it("exposes WAI-ARIA tablist, tab, tabpanel, and aria-selected attributes across tab switches", () => {
+    useSettingsMock.mockReturnValue(makeSettingsState());
+    render(React.createElement(Settings));
+
+    const tablist = screen.getByRole("tablist");
+    expect(tablist).toHaveAttribute("data-flow-children", "row");
+
+    const generalTab = screen.getByRole("tab", { name: /tab_general/ });
+    const layoutTab = screen.getByRole("tab", { name: /tab_layout/ });
+    const infoTab = screen.getByRole("tab", { name: /tab_info/ });
+
+    expect(generalTab).toHaveAttribute("aria-selected", "true");
+    expect(layoutTab).toHaveAttribute("aria-selected", "false");
+    expect(infoTab).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", generalTab.id);
+
+    fireEvent.click(layoutTab);
+    expect(generalTab).toHaveAttribute("aria-selected", "false");
+    expect(layoutTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", layoutTab.id);
   });
 });
