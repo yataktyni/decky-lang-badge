@@ -740,7 +740,10 @@ export const Settings: FC = () => {
             {/* Tab 3: Info, Guides, Credits & Version */}
             {activeTab === "info" && (
                 <div role="tabpanel" id="settings-tabpanel-info" aria-labelledby="settings-tab-info">
-                    {!trophyUnlocked && <PanelSection title={t("promo_code", lang)}>
+                    <PanelSection title={t("promo_code", lang)}>
+                        {trophyUnlocked ? <PanelSectionRow><span role="status">✓ {t("promo_success", lang)}</span></PanelSectionRow> : <>
+                        <PanelSectionRow><div>{t("promo_trophy_help", lang)}</div></PanelSectionRow>
+                        <PanelSectionRow><ButtonItem layout="below" bottomSeparator="none" onClick={() => openUrl("https://x.com/yataktyni")}>{t("promo_contact", lang)}</ButtonItem></PanelSectionRow>
                         <PanelSectionRow><TextField label={t("promo_code", lang)} value={promoCode} onChange={(event) => setPromoCode(event.target.value)} /></PanelSectionRow>
                         <PanelSectionRow><ButtonItem layout="below" bottomSeparator="none" disabled={promoLoading || !promoCode.trim()} onClick={async () => {
                             setPromoLoading(true);
@@ -752,7 +755,8 @@ export const Settings: FC = () => {
                             finally { setPromoLoading(false); }
                         }}>{t("promo_activate", lang)}</ButtonItem></PanelSectionRow>
                         {promoMessage && <PanelSectionRow><span role="status" aria-live="polite">{promoMessage}</span></PanelSectionRow>}
-                    </PanelSection>}
+                        </>}
+                    </PanelSection>
                     <LinksSection lang={lang} openUrl={openUrl} targetLang={resolvedTargetLang} />
                 </div>
             )}

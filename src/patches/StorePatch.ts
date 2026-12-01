@@ -9,7 +9,7 @@ import { SUPPORTED_LANGUAGES, isOfficialLanguageInStoreText, resolveTargetLangua
 import { installStoreTiles } from "./StoreTiles";
 import { t, resolveUiLanguage } from "../translations";
 import { urlifyGameName, searchKuli, fetchWithTimeout, isValidKuliGamePage, getKuliStatusFromHtml } from "../utils";
-import { getRussianCommunityUrl } from "../russianCommunity";
+import { findTrophyTranslation } from "../russianCommunity";
 import { logger } from "../logger";
 
 const log = logger.component("StorePatch");
@@ -113,6 +113,7 @@ async function injectBadgeIntoStore(appId: string) {
         let kuliSlug = urlifyGameName(gameName);
         let kuliStatusFromHtml: string | null = null;
         let russianUrl: string | null = null;
+        let russianLookupFailed = false;
 
         // 2. Check Kuli (Ukrainian community catalog)
         if (isUkrainian) {
@@ -142,8 +143,8 @@ async function injectBadgeIntoStore(appId: string) {
         }
 
         if (targetLang.code === "ru") {
-            try { russianUrl = await getRussianCommunityUrl(appId); }
-            catch (e) { log.warn("Store Russian community check failed:", e); }
+            try { russianUrl = await findTrophyTranslation(gameName); }
+            catch (e) { russianLookupFailed = true; log.warn("Store Russian community check failed:", e); }
         }
 
         // 3. Determine Final Status (Steam Official > LBK Installed > LBK/Kuli Community > None)
@@ -161,12 +162,14 @@ async function injectBadgeIntoStore(appId: string) {
             status = kuliStatusFromHtml === "OFFICIAL" ? "OFFICIAL" : "COMMUNITY";
         } else if (russianUrl) {
             status = "COMMUNITY";
+        } else if (russianLookupFailed) {
+            status = "PENDING";
         }
 
         const config = BADGE_COLORS[status] || BADGE_COLORS.NONE;
         const uiLang = resolveUiLanguage(SettingsContext.value.targetLanguage, targetLang);
         const labelKey = status === "INSTALLED" ? "lbk_installed" : status.toLowerCase();
-        const label = t(labelKey, uiLang);
+        const label = status === "PENDING" ? "Localization data unavailable" : t(labelKey, uiLang);
 
         const iconSvg = ICONS[status as keyof typeof ICONS] || ICONS.NONE;
         const flag = targetLang.flag;

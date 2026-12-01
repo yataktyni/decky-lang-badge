@@ -5,6 +5,8 @@ type TranslationDict = Record<string, string>;
 
 const translations: Record<string, TranslationDict> = {
   en: {
+    promo_trophy_help: "Unlock a special trophy language with a promo code.",
+    promo_contact: "Ask @yataktyni on X for a promo code",
     promo_code: "Promo code",
     promo_activate: "Activate",
     promo_success: "Trophy language unlocked",
@@ -42,7 +44,7 @@ const translations: Record<string, TranslationDict> = {
     github_source: "GitHub Source",
     translation_guide_en: "Translation Guide (English)",
     lbk_modal_attribution:
-      "Powered by LBK Launcher (lbklauncher.com) by Vadko & the Ukrainian localization community (GPL-3.0). Independent integration, not affiliated with LBK Launcher.",
+      "Powered by LBK Launcher (lbklauncher.com) by Vadko & the Ukrainian localization community (GPL-3.0). Plugin by Yataktyni, not affiliated with LBK Launcher.",
     credits_disclaimer:
       "Created by Yataktyni (GPL-3.0). LBK Launcher (Vadko, GPL-3.0) and Kuli.com.ua belong to their respective authors.",
     generic_disclaimer:
@@ -93,6 +95,8 @@ const translations: Record<string, TranslationDict> = {
     close: "Close",
   },
   uk: {
+    promo_trophy_help: "Відкрийте особливу трофейну мову за промокодом.",
+    promo_contact: "Напишіть @yataktyni у X, щоб отримати промокод",
     promo_code: "Промокод",
     promo_activate: "Активувати",
     promo_success: "Трофейну мову розблоковано",
@@ -130,7 +134,7 @@ const translations: Record<string, TranslationDict> = {
     github_source: "Код на GitHub",
     translation_guide_en: "Посібник із перекладів (EN)",
     lbk_modal_attribution:
-      "Інтеграція з LBK Launcher (lbklauncher.com) від Vadko та української спільноти локалізаторів (GPL-3.0). Незалежний плагін, не афілійований із LBK Launcher.",
+      "Інтеграція з LBK Launcher (lbklauncher.com) від Vadko та української спільноти локалізаторів (GPL-3.0). Автор плагіна: Yataktyni. Плагін не афілійований із LBK Launcher.",
     credits_disclaimer:
       "Автор плагіна: Yataktyni (GPL-3.0). Права на LBK Launcher (Vadko, GPL-3.0), Kuli.com.ua та переклади належать їхнім авторам.",
     generic_disclaimer:

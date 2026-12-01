@@ -2,6 +2,7 @@ import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fetchNoCors } from "@decky/api";
+import { Navigation } from "@decky/ui";
 
 const useSettingsMock = vi.fn();
 const usePluginUpdateMock = vi.fn(() => ({ versionInfo: null, updateAvailable: false, refresh: vi.fn() }));
@@ -172,11 +173,26 @@ describe("Settings component", () => {
     render(React.createElement(Settings));
     expect(screen.getByText("dropdown:target_language").getAttribute("data-options")).not.toContain("Трофейный");
     fireEvent.click(screen.getByText(/tab_info/));
+    expect(screen.getByText("promo_trophy_help")).toBeInTheDocument();
+    expect(screen.getByText("promo_contact")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("promo_contact"));
+    expect(Navigation.NavigateToExternalWeb).toHaveBeenCalledWith("https://x.com/yataktyni");
     fireEvent.change(screen.getByLabelText("promo_code"), { target: { value: "abcdefghijklmnopqrstuvwxyzABCDEF" } });
     fireEvent.click(screen.getByText("promo_activate"));
     await waitFor(() => expect(localStorage.getItem("decky_trophy_unlocked")).toBe("1"));
+    expect(screen.getByRole("status")).toHaveTextContent("promo_success");
+    expect(screen.queryByLabelText("promo_code")).not.toBeInTheDocument();
     fireEvent.click(screen.getByText(/tab_general/));
     expect(screen.getByText("dropdown:target_language").getAttribute("data-options")).toContain("🇺🇦 Трофейный");
+  });
+
+  it("shows activated status when reopening the Info tab", () => {
+    localStorage.setItem("decky_trophy_unlocked", "1");
+    useSettingsMock.mockReturnValue(makeSettingsState());
+    render(React.createElement(Settings));
+    fireEvent.click(screen.getByText(/tab_info/));
+    expect(screen.getByRole("status")).toHaveTextContent("promo_success");
+    expect(screen.queryByLabelText("promo_code")).not.toBeInTheDocument();
   });
 
   it("shows spinner while loading", () => {

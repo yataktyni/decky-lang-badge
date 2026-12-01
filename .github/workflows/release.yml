@@ -101,6 +101,7 @@ jobs:
                   cp plugin.json release/decky-lang-badge/
                   cp package.json release/decky-lang-badge/
                   cp LICENSE release/decky-lang-badge/
+                  cp LICENSE-ultimate-steam-enhancer release/decky-lang-badge/
                   cp README.md release/decky-lang-badge/
 
                   # Create zip

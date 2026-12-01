@@ -11,7 +11,7 @@ const isSteamAppIdMock = vi.fn();
 const callBackendMock = vi.fn();
 const russianCommunityMock = vi.hoisted(() => vi.fn());
 
-vi.mock("../src/russianCommunity", () => ({ getRussianCommunityUrl: russianCommunityMock }));
+vi.mock("../src/russianCommunity", () => ({ findTrophyTranslation: russianCommunityMock }));
 
 vi.mock("@decky/api", () => ({
   fetchNoCors: (...args: any[]) => fetchNoCorsMock(...args),

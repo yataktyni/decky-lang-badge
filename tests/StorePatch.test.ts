@@ -13,7 +13,7 @@ vi.mock("@decky/api", () => ({
   routerHook: { addPatch: mocks.addPatch, removePatch: mocks.removePatch },
 }));
 vi.mock("@decky/ui", () => ({ findModuleExport: () => undefined }));
-vi.mock("../src/russianCommunity", () => ({ getRussianCommunityUrl: mocks.russianCommunity }));
+vi.mock("../src/russianCommunity", () => ({ findTrophyTranslation: mocks.russianCommunity }));
 
 import { initStorePatch } from "../src/patches/StorePatch";
 import { SettingsContext } from "../src/hooks/useSettings";

@@ -14,7 +14,7 @@ import {
     isSteamAppId,
 } from "../utils";
 import { logger } from "../logger";
-import { getRussianCommunityUrl } from "../russianCommunity";
+import { findTrophyTranslation } from "../russianCommunity";
 
 const log = logger.component("useBadgeStatus");
 
@@ -33,8 +33,8 @@ const MAX_CACHE_ENTRIES = 500;
 const statusCache: Record<string, CachedStatusEntry> = {};
 
 function makeCacheKey(appId: string, langCode: string): string {
-    // Older Russian cache entries did not include community translations.
-    return `${langCode === "ru" ? "ru2" : langCode}:${appId}`;
+    // Invalidate trophy results from the previous community source.
+    return `${langCode === "ru" ? "ru3" : langCode}:${appId}`;
 }
 
 function loadPersistedCache(): void {
@@ -90,7 +90,7 @@ export function getCachedBadgeStatus(appId: string, langCode?: string): BadgeSta
 }
 
 export function getCachedBadgeStatuses(langCode: string): Record<string, BadgeStatus> {
-    const prefix = `${langCode === "ru" ? "ru2" : langCode}:`;
+    const prefix = `${langCode === "ru" ? "ru3" : langCode}:`;
     const result: Record<string, BadgeStatus> = {};
     for (const key of Object.keys(statusCache)) {
         if (!key.startsWith(prefix)) continue;
@@ -216,9 +216,9 @@ export function useBadgeStatus(
                     }
                 }
 
-                if (!cancelled && isSteamId && langCode === "ru") {
+                if (!cancelled && isSteamId && langCode === "ru" && searchName) {
                     try {
-                        kuliUrl = await getRussianCommunityUrl(appId);
+                        kuliUrl = await findTrophyTranslation(searchName);
                         if (kuliUrl) kuliStatus = "COMMUNITY";
                     } catch (e) {
                         lookupFailed = true;
@@ -243,7 +243,7 @@ export function useBadgeStatus(
                         persistCache();
                     }
 
-                    setStatus(finalStatus);
+                    setStatus(lookupFailed && finalStatus === "NONE" ? null : finalStatus);
                     setUrl(finalUrl);
                 }
             } catch (e) {
