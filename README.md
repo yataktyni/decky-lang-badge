@@ -9,7 +9,7 @@
 
 ## 🇬🇧 English
 
-A **Decky Loader** plugin for Steam Deck that displays game localization badges across **Library & Home thumbnails**, **game detail pages**, and **Steam Store**. It supports **29 Steam languages** with full UI localization, automatic Steam Deck language detection, and deep community translation integration for Ukrainian (**Kuli.com.ua** & **LBK Launcher**).
+A [**Decky Loader**](https://github.com/SteamDeckHomebrew/decky-loader) plugin for Steam Deck that displays game localization badges across **Library & Home thumbnails**, **game detail pages**, and **Steam Store**. It supports **29 Steam languages** with full UI localization, automatic Steam Deck language detection, and deep community translation integration for Ukrainian (**Kuli.com.ua** & **LBK Launcher**).
 
 ### ✨ Features
 
@@ -112,7 +112,7 @@ pytest -q
 
 ## 🇺🇦 Українська
 
-Плагін **Decky Localization Badge** (`decky-lang-badge`) для **Decky Loader** на Steam Deck, який показує бейджі локалізації на **мініатюрах у Бібліотеці та на Головній**, на **сторінках ігор** та в **магазині Steam**.
+Плагін **Decky Localization Badge** (`decky-lang-badge`) для [**Decky Loader**](https://github.com/SteamDeckHomebrew/decky-loader) на Steam Deck, який показує бейджі локалізації на **мініатюрах у Бібліотеці та на Головній**, на **сторінках ігор** та в **магазині Steam**.
 
 Підтримує **29 мов Steam** із повним перекладом інтерфейсу, автовизначенням мови Steam Deck та глибокою інтеграцією з українською спільнотою локалізаторів (**Kuli.com.ua** і **LBK Launcher**).
 
