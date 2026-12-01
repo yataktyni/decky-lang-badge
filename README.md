@@ -1,5 +1,6 @@
 # 🌐 Decky Localization Badge (`decky-lang-badge`)
 
+[![GitHub stars](https://img.shields.io/github/stars/yataktyni/decky-lang-badge?style=flat&logo=github)](https://github.com/yataktyni/decky-lang-badge/stargazers)
 [![Latest Release](https://img.shields.io/github/v/release/yataktyni/decky-lang-badge?color=brightgreen&label=latest%20release)](https://github.com/yataktyni/decky-lang-badge/releases/latest)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
