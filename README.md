@@ -12,9 +12,42 @@
 
 ## 📷 Screenshots / Скриншоти
 
-Game pages, cards, settings and LBK integration: screenshots coming soon.
+**Steam Deck library / Бібліотека Steam Deck**
 
-Сторінки ігор, картки, налаштування та інтеграція LBK: скриншоти незабаром.
+![Language badges on Steam Deck library covers](docs/media/screenshots/library.png)
+
+<details>
+<summary>More screenshots / Більше скриншотів</summary>
+
+**Home and game pages / Головна та сторінки ігор**
+
+![Ukrainian language badges on the Steam Deck home screen](docs/media/screenshots/home-ukrainian.png)
+
+![English language badges on the Steam Deck home screen](docs/media/screenshots/home-english.png)
+
+![Official language badge on a Steam Deck game page](docs/media/screenshots/game-english.png)
+
+![Community translation badge and LBK on a Steam Deck game page](docs/media/screenshots/game-community.png)
+
+**Steam Store wishlist / Список бажаного Steam**
+
+![LBK translation badges on Steam Store wishlist cards](docs/media/screenshots/wishlist-lbk.png)
+
+**LBK Launcher integration / Інтеграція LBK Launcher**
+
+![Available translation with an option to open LBK Launcher](docs/media/screenshots/lbk-install.png)
+
+![Installed translation with an available update and Kuli link](docs/media/screenshots/lbk-update.png)
+
+**Plugin settings / Налаштування плагіна**
+
+![General settings including localization language](docs/media/screenshots/settings-general.png)
+
+![Badge placement settings](docs/media/screenshots/settings-layout.png)
+
+![Info tab with community links and promo activation status](docs/media/screenshots/settings-info.png)
+
+</details>
 
 ## 🇬🇧 English
 
