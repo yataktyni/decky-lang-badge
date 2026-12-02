@@ -37,10 +37,14 @@ A [**Decky Loader**](https://github.com/SteamDeckHomebrew/decky-loader) plugin f
 
 ### 📥 Installation
 
+**Before you begin:** Install [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) on your Steam Deck and return to Gaming Mode. This plugin is installed manually from a GitHub release; it is not currently listed in the Decky Plugin Store.
+
+**Badge meanings:** Official means the selected language is reported as officially supported; Community means a matching community translation was found; Installed means an LBK translation is installed; None means no supported result was found. If a source is unavailable, a badge may be missing or information may be incomplete. The plugin reports availability and does not translate games itself.
+
 #### Method 1: Decky Loader → Install from ZIP URL (Fastest, Recommended)
 
 1. On Steam Deck, open **Decky Loader** (press `...`).
-2. Go to ⚙️ **Settings** → **Developer** (enable Developer Mode if needed).
+2. Open ⚙️ **Settings**, enable **Developer Mode** under General if it is off, then open **Developer**.
 3. Under **Install Plugin from ZIP URL**, paste:
 
    ```text
@@ -48,6 +52,7 @@ A [**Decky Loader**](https://github.com/SteamDeckHomebrew/decky-loader) plugin f
    ```
 
    *(Direct GitHub URL: `https://github.com/yataktyni/decky-lang-badge/releases/latest/download/release.zip`)*
+4. Confirm the installation. Open Decky from `...`, select **Decky Localization Badge**, and choose your language and display options.
 
 #### Method 2: Install Plugin From File
 
@@ -55,17 +60,11 @@ A [**Decky Loader**](https://github.com/SteamDeckHomebrew/decky-loader) plugin f
 2. Open **Decky Loader** → ⚙️ **Settings** → **Developer** → **Install Plugin From File**.
 3. Select the downloaded `release.zip`.
 
-#### Method 3: Konsole (Desktop Mode)
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/yataktyni/decky-lang-badge/main/install.sh | sh
-```
-
-#### Method 4: Manual Installation
+#### Method 3: Manual Installation
 
 1. Download and extract `release.zip` from [Releases](https://github.com/yataktyni/decky-lang-badge/releases/latest).
 2. Copy the `decky-lang-badge` folder to `/home/deck/homebrew/plugins/`.
-3. Restart Decky Loader or your Steam Deck.
+3. Restart your Steam Deck, then open the plugin from Decky Loader.
 
 ### ⚙️ Settings Overview
 
@@ -138,10 +137,14 @@ pytest -q
 
 ### 📥 Встановлення
 
+**Перед початком:** встановіть [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) на Steam Deck і поверніться в Gaming Mode. Цей плагін встановлюється вручну з релізу GitHub, зараз його немає в Decky Plugin Store.
+
+**Значення статусів:** «Офіційна» означає, що для вибраної мови вказано офіційну підтримку; «Спільнота» - знайдено відповідний переклад спільноти; «Встановлено» - переклад LBK уже встановлений; «Відсутня» - підтримку або переклад не знайдено. Якщо джерело недоступне, бейдж може не з’явитися або дані можуть бути неповними. Плагін показує наявність локалізації, а не перекладає гру самостійно.
+
 #### Спосіб 1: Decky → Developer → Install Plugin from ZIP URL (найшвидший, рекомендовано)
 
 1. На Steam Deck відкрийте **Decky Loader** (кнопка `...`).
-2. Перейдіть у ⚙️ **Налаштування** → **Developer**.
+2. Відкрийте ⚙️ **Налаштування**, за потреби увімкніть **Developer Mode** у розділі General, а потім відкрийте **Developer**.
 3. Вставте в поле **Install Plugin from ZIP URL**:
 
    ```text
@@ -149,6 +152,7 @@ pytest -q
    ```
 
    *(Пряме посилання GitHub: `https://github.com/yataktyni/decky-lang-badge/releases/latest/download/release.zip`)*
+4. Підтвердьте встановлення. Відкрийте Decky кнопкою `...`, виберіть **Decky Localization Badge** і налаштуйте мову та відображення.
 
 #### Спосіб 2: Встановлення з файлу
 
@@ -156,17 +160,11 @@ pytest -q
 2. Відкрийте **Decky Loader** → ⚙️ **Налаштування** → **Developer** → **Install Plugin From File**.
 3. Виберіть завантажений `release.zip`.
 
-#### Спосіб 3: Через термінал (Konsole у Desktop Mode)
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/yataktyni/decky-lang-badge/main/install.sh | sh
-```
-
-#### Спосіб 4: Ручне встановлення
+#### Спосіб 3: Ручне встановлення
 
 1. Завантажте й розпакуйте `release.zip` із [релізів](https://github.com/yataktyni/decky-lang-badge/releases/latest).
 2. Скопіюйте папку `decky-lang-badge` до `/home/deck/homebrew/plugins/`.
-3. Перезапустіть Decky Loader або Steam Deck.
+3. Перезапустіть Steam Deck і відкрийте плагін у Decky Loader.
 
 ### ⚙️ Налаштування
 
