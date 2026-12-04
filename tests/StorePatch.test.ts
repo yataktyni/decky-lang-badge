@@ -53,7 +53,9 @@ describe("Store debugger connection", () => {
       socket.onopen({ target: socket });
       await vi.advanceTimersByTimeAsync(300);
       const messages = socket.send.mock.calls.map(([value]: [string]) => JSON.parse(value));
-      expect(messages.some((message: any) => message.params?.expression?.includes('"languages":["russian"]'))).toBe(true);
+      const tilesExpr = messages.find((message: any) => message.params?.expression?.includes('"languages":["russian"]'))?.params?.expression || "";
+      expect(tilesExpr).toContain('"languages":["russian"]');
+      expect(tilesExpr).toContain('"position":"top-right"');
     } finally { cleanup(); SettingsContext.next(original); }
   });
 

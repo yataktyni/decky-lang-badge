@@ -15,6 +15,8 @@ import {
   isMediaCardElement,
   isMediaOrNonCoverImage,
   isNonGameRoute,
+  isSearchRoute,
+  initThumbnailPatch,
   resolveThumbnailBadge,
 } from "../src/patches/ThumbnailPatch";
 
@@ -110,6 +112,49 @@ describe("ThumbnailPatch helpers", () => {
     galleryCard.className = "GalleryModeCard";
     galleryCard.setAttribute("data-id", "1091500");
     expect(extractCapsuleAppId(galleryCard)).toBe("1091500");
+  });
+
+  it("extracts Steam Store image URLs and detects search routes", () => {
+    const storeCard = document.createElement("div");
+    const img = document.createElement("img");
+    img.src = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3669870/abc/capsule_231x87.jpg";
+    storeCard.appendChild(img);
+    expect(extractCapsuleAppId(storeCard)).toBe("3669870");
+    expect(isSearchRoute("/search")).toBe(true);
+    expect(isSearchRoute("/search/store")).toBe(true);
+    expect(isSearchRoute("/library/home")).toBe(false);
+  });
+
+    it("places compact top-right badges on global /search cards", async () => {
+    const parent = document.createElement("div");
+    const img = document.createElement("img");
+    img.src = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1091500/abc/capsule_231x87.jpg";
+    parent.appendChild(img);
+    parent.getBoundingClientRect = () => ({ width: 120, height: 45, top: 0, left: 0, right: 120, bottom: 45, x: 0, y: 0, toJSON: () => {} });
+    document.body.appendChild(parent);
+
+    (window as any).SteamUIStore = {
+      WindowStore: {
+        GamepadUIMainWindowInstance: {
+          m_history: { location: { pathname: "/search" } },
+          BrowserWindow: window,
+        },
+      },
+    };
+
+    const stop = initThumbnailPatch();
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const badge = parent.querySelector(".ukr-thumb-badge") as HTMLElement | null;
+      expect(badge).not.toBeNull();
+      expect(badge?.style.top).toBe("6px");
+      expect(badge?.style.right).toBe("6px");
+      expect(badge?.style.left).toBe("");
+    } finally {
+      stop();
+      parent.remove();
+      delete (window as any).SteamUIStore;
+    }
   });
 });
 

@@ -1,11 +1,12 @@
 // decky-lang-badge/src/patches/ThumbnailPatch.ts
-import { routerHook } from "@decky/api";
+import { fetchNoCors, routerHook } from "@decky/api";
 import { SettingsContext, ThumbnailPosition } from "../hooks/useSettings";
 import { getCachedBadgeStatus } from "../hooks/useBadgeStatus";
 import { getLbkCatalogMap, LbkCatalogEntry, lbkRefresh$ } from "../hooks/useLbkTranslations";
 import {
     LanguageConfig,
     hasOfficialLanguageInAppStore,
+    isOfficialLanguageInStoreText,
     resolveTargetLanguage,
 } from "../languages";
 import { logger } from "../logger";
@@ -20,6 +21,71 @@ let scanInterval: ReturnType<typeof setInterval> | null = null;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let catalogMap: Record<string, LbkCatalogEntry> = {};
 let catalogLoaded = false;
+
+const searchOfficialCache = new Map<string, boolean>();
+const searchPending = new Set<string>();
+const searchQueue: Array<{ appId: string; lang: LanguageConfig }> = [];
+let searchRunning = 0;
+let searchPausedUntil = 0;
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function isSearchRoute(pathname: string): boolean {
+    const clean = (pathname || "").trim().toLowerCase();
+    return clean === "/search" || clean.startsWith("/search/");
+}
+
+function scheduleSearchLookup(appId: string, lang: LanguageConfig): void {
+    if (typeof fetchNoCors !== "function" || !/^\d+$/.test(appId)) return;
+    const key = `${lang.code}:${appId}`;
+    if (searchOfficialCache.has(key) || searchPending.has(key)) return;
+    searchPending.add(key);
+    searchQueue.push({ appId, lang });
+    if (!searchTimer && searchRunning < 4) {
+        void drainSearchQueue();
+    }
+}
+
+async function drainSearchQueue(): Promise<void> {
+    searchTimer = null;
+    if (Date.now() < searchPausedUntil) {
+        searchTimer = setTimeout(() => void drainSearchQueue(), searchPausedUntil - Date.now());
+        return;
+    }
+    while (searchRunning < 4 && searchQueue.length) {
+        const next = searchQueue.shift()!;
+        const key = `${next.lang.code}:${next.appId}`;
+        searchRunning++;
+        void (async () => {
+            let requeued = false;
+            try {
+                const resp = await fetchNoCors(`https://store.steampowered.com/api/appdetails?appids=${next.appId}&l=en&filters=basic`);
+                if (resp?.status === 429) {
+                    searchPausedUntil = Date.now() + 60000;
+                    searchQueue.unshift(next);
+                    requeued = true;
+                    return;
+                }
+                const data = await resp?.json?.();
+                const entry = data?.[next.appId];
+                if (entry?.success && typeof entry.data?.supported_languages === "string") {
+                    searchOfficialCache.set(
+                        key,
+                        isOfficialLanguageInStoreText(entry.data.supported_languages, next.lang)
+                    );
+                    debouncedScan();
+                }
+            } catch {
+                // Keep retriable on future visits
+            } finally {
+                if (!requeued) searchPending.delete(key);
+                searchRunning--;
+                if (searchQueue.length && !searchTimer) {
+                    searchTimer = setTimeout(() => void drainSearchQueue(), 150);
+                }
+            }
+        })();
+    }
+}
 
 export function hasOfficialUkrainianInAppStore(appId: string): boolean {
     return hasOfficialLanguageInAppStore(appId, resolveTargetLanguage("uk"));
@@ -133,7 +199,10 @@ function extractAppIdFromImage(img: HTMLImageElement | null): string | null {
     const src = img?.src;
     if (!src || isMediaOrNonCoverImage(src)) return null;
 
-    let match = src.match(/\/assets\/(\d+)\//);
+    let match = src.match(/\/(?:store_item_assets\/)?steam\/apps\/(\d+)\//i);
+    if (match) return match[1];
+
+    match = src.match(/\/assets\/(\d+)\//);
     if (match) return match[1];
 
     match = src.match(/\/customimages\/(\d+)p?\.(jpg|jpeg|png|webp)/i);
@@ -292,9 +361,13 @@ export function resolveThumbnailBadge(
         };
     }
 
-    // 2. Official Steam support (instant local bitfield for any of 29 languages or cached OFFICIAL)
+    // 2. Official Steam support (instant local bitfield for any of 29 languages, cached OFFICIAL, or search cache)
     const cachedStatus = getCachedBadgeStatus(appId, lang.code);
-    if (cachedStatus === "OFFICIAL" || hasOfficialLanguageInAppStore(appId, lang)) {
+    if (
+        cachedStatus === "OFFICIAL" ||
+        hasOfficialLanguageInAppStore(appId, lang) ||
+        searchOfficialCache.get(`${lang.code}:${appId}`) === true
+    ) {
         return {
             key: "official",
             bg: "#28a745",
@@ -326,7 +399,7 @@ export function resolveThumbnailBadge(
     return null;
 }
 
-function applyBadgeToTarget(target: HTMLElement, appId: string | null, win: Window): void {
+function applyBadgeToTarget(target: HTMLElement, appId: string | null, win: Window, isSearch = false): void {
     const settings = SettingsContext.value;
     if (!settings.showOnThumbnails) return;
 
@@ -341,25 +414,33 @@ function applyBadgeToTarget(target: HTMLElement, appId: string | null, win: Wind
     const spec = resolveThumbnailBadge(appId, settings.enableLbkIntegration !== false, catalogMap, targetLang);
     if (!spec) {
         existing?.remove();
+        if (isSearch) {
+            scheduleSearchLookup(appId, targetLang);
+        }
         return;
     }
 
+    let isCompact = false;
     // Skip tiny icons (e.g. 32x32 feed icons) and giant hero banners (> 550px)
     try {
         const rect = target.getBoundingClientRect();
+        const minW = isSearch ? 70 : 80;
+        const maxW = isSearch ? 700 : 550;
+        const minH = isSearch ? 32 : 60;
         if (
-            (rect.width > 0 && (rect.width < 80 || rect.width > 550)) ||
-            (rect.height > 0 && (rect.height < 60 || rect.height > 550))
+            (rect.width > 0 && (rect.width < minW || rect.width > maxW)) ||
+            (rect.height > 0 && (rect.height < minH || rect.height > 550))
         ) {
             existing?.remove();
             return;
         }
+        isCompact = rect.height > 0 && rect.height < 55;
     } catch {
         // ignore
     }
 
-    const pos = settings.thumbnailPosition || "top-left";
-    const signature = `${targetLang.code}:${appId}:${spec.key}:${pos}`;
+    const pos: ThumbnailPosition = isSearch ? "top-right" : (settings.thumbnailPosition || "top-left");
+    const signature = `${targetLang.code}:${appId}:${spec.key}:${pos}:${isCompact ? "sm" : "md"}`;
 
     if (existing) {
         if (existing.getAttribute("data-ukr-sig") === signature) {
@@ -386,9 +467,9 @@ function applyBadgeToTarget(target: HTMLElement, appId: string | null, win: Wind
         "z-index: 4",
         `background: ${spec.bg}`,
         `color: ${spec.color}`,
-        "padding: 2px 6px",
+        isCompact ? "padding: 1px 4px" : "padding: 2px 6px",
         "border-radius: 6px",
-        "font-size: 11px",
+        isCompact ? "font-size: 10px" : "font-size: 11px",
         "font-weight: 800",
         "line-height: 1.25",
         "white-space: nowrap",
@@ -427,11 +508,12 @@ function scanCapsules(): void {
     const win = getBigPictureWindow();
     if (!win?.document) return;
 
+    const isSearch = isSearchRoute(pathname);
     const visitedTargets = new Set<HTMLElement>();
 
     // Pass 1: Direct cover images (works in Home, Gallery Mode, Carousel, Mini Carousel, Deck-Shelves, Library, Search)
     const coverImgs = win.document.querySelectorAll<HTMLImageElement>(
-        'img[src*="/assets/"], img[src*="/customimages/"]'
+        'img[src*="/assets/"], img[src*="/customimages/"], img[src*="/steam/apps/"]'
     );
     coverImgs.forEach((img) => {
         if (img.getAttribute("role") === "presentation") return;
@@ -447,7 +529,7 @@ function scanCapsules(): void {
             target.querySelector(`:scope > .${BADGE_CLASS}`)?.remove();
             return;
         }
-        applyBadgeToTarget(target, appId, win);
+        applyBadgeToTarget(target, appId, win, isSearch);
     });
 
     // Pass 2: Standard Steam gridcells/listitems fallback (for Fiber/data-id capsules without /assets/ URL)
@@ -467,7 +549,7 @@ function scanCapsules(): void {
             return;
         }
         const appId = extractCapsuleAppId(capsule);
-        applyBadgeToTarget(target, appId, win);
+        applyBadgeToTarget(target, appId, win, isSearch);
     });
 }
 
