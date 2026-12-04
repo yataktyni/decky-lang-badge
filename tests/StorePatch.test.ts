@@ -55,7 +55,7 @@ describe("Store debugger connection", () => {
       const messages = socket.send.mock.calls.map(([value]: [string]) => JSON.parse(value));
       const tilesExpr = messages.find((message: any) => message.params?.expression?.includes('"languages":["russian"]'))?.params?.expression || "";
       expect(tilesExpr).toContain('"languages":["russian"]');
-      expect(tilesExpr).toContain('"position":"top-right"');
+      expect(tilesExpr).toContain('"position":"bottom-right"');
     } finally { cleanup(); SettingsContext.next(original); }
   });
 

@@ -125,7 +125,7 @@ describe("ThumbnailPatch helpers", () => {
     expect(isSearchRoute("/library/home")).toBe(false);
   });
 
-    it("places compact top-right badges on global /search cards", async () => {
+    it("places compact bottom-right badges on global /search cards", async () => {
     const parent = document.createElement("div");
     const img = document.createElement("img");
     img.src = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1091500/abc/capsule_231x87.jpg";
@@ -147,11 +147,40 @@ describe("ThumbnailPatch helpers", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       const badge = parent.querySelector(".ukr-thumb-badge") as HTMLElement | null;
       expect(badge).not.toBeNull();
-      expect(badge?.style.top).toBe("6px");
+      expect(badge?.style.bottom).toBe("6px");
       expect(badge?.style.right).toBe("6px");
+      expect(badge?.style.top).toBe("");
       expect(badge?.style.left).toBe("");
     } finally {
       stop();
+      parent.remove();
+      delete (window as any).SteamUIStore;
+    }
+  });
+
+  it("cancels pending init timers on cleanup so dismounted reloads do not fight", async () => {
+    const parent = document.createElement("div");
+    const img = document.createElement("img");
+    img.src = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1091500/abc/capsule_231x87.jpg";
+    parent.appendChild(img);
+    parent.getBoundingClientRect = () => ({ width: 120, height: 45, top: 0, left: 0, right: 120, bottom: 45, x: 0, y: 0, toJSON: () => {} });
+    document.body.appendChild(parent);
+
+    (window as any).SteamUIStore = {
+      WindowStore: {
+        GamepadUIMainWindowInstance: {
+          m_history: { location: { pathname: "/search" } },
+          BrowserWindow: window,
+        },
+      },
+    };
+
+    const stop = initThumbnailPatch();
+    stop();
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(parent.querySelector(".ukr-thumb-badge")).toBeNull();
+    } finally {
       parent.remove();
       delete (window as any).SteamUIStore;
     }

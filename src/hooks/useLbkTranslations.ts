@@ -336,7 +336,7 @@ function isFlatpakShortcut(exe: string, args: string): boolean {
 function isLinuxLbkShortcut(exe: string, args: string): boolean {
     if (!exe.startsWith("/")) return false;
     if (isFlatpakShortcut(exe, args)) return true;
-    if (/droiddeck-(?:appimage|game-gpu)/i.test(exe) && /lbk/i.test(args)) return true;
+    if ((exe === "/usr/bin/env" || /droiddeck-(?:appimage|game-gpu)/i.test(exe)) && /lbk/i.test(args)) return true;
     return /lbk/i.test(exe) && !exe.startsWith("/app/");
 }
 

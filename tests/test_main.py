@@ -782,6 +782,7 @@ async def test_droiddeck_imported_dir_and_unexecutable_appimage_launch(tmp_path,
     monkeypatch.setattr(main.sys, "platform", "linux")
 
     launched = []
+    real_popen = main.subprocess.Popen
     monkeypatch.setattr(main.subprocess, "Popen", lambda cmd, **kwargs: launched.append(cmd))
 
     plugin = main.Plugin()
@@ -793,25 +794,40 @@ async def test_droiddeck_imported_dir_and_unexecutable_appimage_launch(tmp_path,
     spec = await plugin.get_lbk_launch_spec("hollow-knight", "team")
     assert spec["success"] is True
     assert spec["method"] == "droiddeck-dir"
-    assert spec["bin"] == str(dd_run)
+    assert spec["bin"] == "/usr/bin/env"
+    assert "-u GAMESCOPE_WAYLAND_DISPLAY" in spec["base_args"]
+    assert str(dd_run) in spec["base_args"]
     assert str(lbk_dir) in spec["base_args"]
     assert "lbk://games/hollow-knight/team" in spec["args"]
 
-    res = await plugin.open_in_lbk("hollow-knight", "team", str(dd_run))
+    res = await plugin.open_in_lbk("hollow-knight", "team", "/usr/bin/env")
     assert res["success"] is True
-    assert launched[-1][:2] == [str(dd_run), str(lbk_dir)]
+    assert launched[-1][:4] == ["/usr/bin/env", "-u", "GAMESCOPE_WAYLAND_DISPLAY", str(dd_run)]
+    assert str(lbk_dir) in launched[-1]
+
+    # Restore real Popen so subprocess.run can execute the fake droiddeck-fex extractor below.
+    monkeypatch.setattr(main.subprocess, "Popen", real_popen)
 
     # If DroidDeck imported dir had fex=off on x86_64, fall back to game-gpu + fex on
     (lbk_dir / "fex").write_text("off\n", encoding="utf-8")
     spec_off = await plugin.get_lbk_launch_spec("hollow-knight", "team")
-    assert spec_off["bin"] == str(dd_gpu)
+    assert spec_off["bin"] == "/usr/bin/env"
+    assert str(dd_gpu) in spec_off["base_args"]
     assert str(dd_fex) in spec_off["base_args"]
     assert "--mode on" in spec_off["base_args"]
 
-    # If imported dir does not exist, still detect un-executable AppImage in Downloads via droiddeck-appimage-exec
+    # If imported dir does not exist, extract AppImage via droiddeck-fex and launch via droiddeck-appimage-run
     (lbk_dir / "app" / "AppRun").unlink()
+    dd_fex.write_text(
+        "#!/bin/sh\n"
+        "mkdir -p AppDir\n"
+        "printf '#!/bin/sh\\n' > AppDir/AppRun\n"
+        "chmod +x AppDir/AppRun\n"
+        "ln -sfn ./AppDir squashfs-root\n",
+        encoding="utf-8",
+    )
     spec_dl = await plugin.get_lbk_launch_spec("hollow-knight", "team")
     assert spec_dl["method"] == "droiddeck-appimage"
-    assert spec_dl["bin"] == str(dd_gpu)
-    assert str(dd_exec) in spec_dl["base_args"]
-    assert str(dl_appimage) in spec_dl["base_args"]
+    assert spec_dl["bin"] == "/usr/bin/env"
+    assert str(dd_run) in spec_dl["base_args"]
+    assert "decky-lbk-appimage" in spec_dl["base_args"]

@@ -164,4 +164,63 @@ describe("Store tiles", () => {
     expect(cover.textContent).toBe("🇺🇦 LBK");
     expect(tiny.querySelector(".decky-localization-tile-badge")).toBeNull();
   });
+
+  it("aligns badges strictly onto cover image wrappers when tiles include footers or extra height", () => {
+    let observer: FakeIntersectionObserver;
+    class FakeIntersectionObserver {
+      constructor(private callback: IntersectionObserverCallback) { observer = this; }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+      show(target: Element) { this.callback([{ target, isIntersecting: true } as IntersectionObserverEntry], this as any); }
+    }
+    vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+    vi.stubGlobal("fetch", vi.fn());
+
+    document.body.innerHTML = `
+      <a id="discounts" href="https://store.steampowered.com/app/44/">
+        <div id="de-wrap"><img id="de-img" src="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/44/hero.jpg"></div>
+        <div id="de-price">-40%</div>
+      </a>
+      <a id="calendar" href="https://store.steampowered.com/app/45/">
+        <div id="cal-wrap"><img id="cal-img" src="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/45/cap.jpg"></div>
+      </a>
+    `;
+    const deTile = document.getElementById("discounts")!;
+    const deWrap = document.getElementById("de-wrap")!;
+    const deImg = document.getElementById("de-img")!;
+    const calTile = document.getElementById("calendar")!;
+    const calWrap = document.getElementById("cal-wrap")!;
+    const calImg = document.getElementById("cal-img")!;
+
+    vi.spyOn(deTile, "getBoundingClientRect").mockReturnValue({ width: 261, height: 344, top: 0, left: 0, right: 261, bottom: 344 } as DOMRect);
+    vi.spyOn(deWrap, "getBoundingClientRect").mockReturnValue({ width: 261, height: 308, top: 0, left: 0, right: 261, bottom: 308 } as DOMRect);
+    vi.spyOn(deImg, "getBoundingClientRect").mockReturnValue({ width: 261, height: 308, top: 0, left: 0, right: 261, bottom: 308 } as DOMRect);
+
+    vi.spyOn(calTile, "getBoundingClientRect").mockReturnValue({ width: 244, height: 146, top: 0, left: 0, right: 244, bottom: 146 } as DOMRect);
+    vi.spyOn(calWrap, "getBoundingClientRect").mockReturnValue({ width: 244, height: 146, top: 0, left: 0, right: 244, bottom: 146 } as DOMRect);
+    vi.spyOn(calImg, "getBoundingClientRect").mockReturnValue({ width: 244, height: 140, top: 0, left: 0, right: 244, bottom: 140 } as DOMRect);
+
+    installStoreTiles({
+      flag: "🇺🇦",
+      languages: ["ukrainian"],
+      position: "bottom-right",
+      catalog: { "44": { installed: false, has_update: false }, "45": { installed: true, has_update: false } },
+      cached: {},
+      labels: { official: "Офіційна", community: "Спільнота", installed: "Встановлено" },
+    });
+
+    observer!.show(deTile);
+    observer!.show(calTile);
+
+    const deBadge = deWrap.querySelector(":scope > .decky-localization-tile-badge") as HTMLElement | null;
+    expect(deBadge?.textContent).toBe("🇺🇦 LBK");
+    expect(deBadge?.style.bottom).toBe("6px");
+    expect(deBadge?.style.right).toBe("6px");
+
+    const calBadge = calWrap.querySelector(":scope > .decky-localization-tile-badge") as HTMLElement | null;
+    expect(calBadge?.textContent).toBe("🇺🇦 ✓");
+    expect(calBadge?.style.bottom).toBe("12px");
+    expect(calBadge?.style.right).toBe("6px");
+  });
 });

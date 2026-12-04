@@ -19,8 +19,25 @@ let cachedBigPicWindow: Window | null = null;
 let observer: MutationObserver | null = null;
 let scanInterval: ReturnType<typeof setInterval> | null = null;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+let initTimer: ReturnType<typeof setTimeout> | null = null;
+let bodyWaitTimer: ReturnType<typeof setTimeout> | null = null;
+let activeGeneration = 0;
 let catalogMap: Record<string, LbkCatalogEntry> = {};
 let catalogLoaded = false;
+
+const THUMB_GEN_KEY = "__ukrBadgeThumbGeneration";
+
+function isStaleInstance(): boolean {
+    if (activeGeneration === 0) return true;
+    try {
+        if (typeof window !== "undefined" && (window as any)[THUMB_GEN_KEY] !== activeGeneration) {
+            return true;
+        }
+    } catch {
+        // ignore
+    }
+    return false;
+}
 
 const searchOfficialCache = new Map<string, boolean>();
 const searchPending = new Set<string>();
@@ -47,6 +64,7 @@ function scheduleSearchLookup(appId: string, lang: LanguageConfig): void {
 
 async function drainSearchQueue(): Promise<void> {
     searchTimer = null;
+    if (isStaleInstance()) return;
     if (Date.now() < searchPausedUntil) {
         searchTimer = setTimeout(() => void drainSearchQueue(), searchPausedUntil - Date.now());
         return;
@@ -403,7 +421,7 @@ function applyBadgeToTarget(target: HTMLElement, appId: string | null, win: Wind
     const settings = SettingsContext.value;
     if (!settings.showOnThumbnails) return;
 
-    const existing = target.querySelector(`:scope > .${BADGE_CLASS}`) as HTMLElement | null;
+    let existing = target.querySelector(`:scope > .${BADGE_CLASS}`) as HTMLElement | null;
 
     if (!appId) {
         existing?.remove();
@@ -434,13 +452,12 @@ function applyBadgeToTarget(target: HTMLElement, appId: string | null, win: Wind
             existing?.remove();
             return;
         }
-        isCompact = rect.height > 0 && rect.height < 55;
     } catch {
         // ignore
     }
 
-    const pos: ThumbnailPosition = isSearch ? "top-right" : (settings.thumbnailPosition || "top-left");
-    const signature = `${targetLang.code}:${appId}:${spec.key}:${pos}:${isCompact ? "sm" : "md"}`;
+    const pos: ThumbnailPosition = isSearch ? "bottom-right" : (settings.thumbnailPosition || "top-left");
+    const signature = `${targetLang.code}:${appId}:${spec.key}:${pos}`;
 
     if (existing) {
         if (existing.getAttribute("data-ukr-sig") === signature) {
@@ -467,9 +484,9 @@ function applyBadgeToTarget(target: HTMLElement, appId: string | null, win: Wind
         "z-index: 4",
         `background: ${spec.bg}`,
         `color: ${spec.color}`,
-        isCompact ? "padding: 1px 4px" : "padding: 2px 6px",
+        isSearch ? "padding: 1px 5px" : "padding: 2px 6px",
         "border-radius: 6px",
-        isCompact ? "font-size: 10px" : "font-size: 11px",
+        isSearch ? "font-size: 10px" : "font-size: 11px",
         "font-weight: 800",
         "line-height: 1.25",
         "white-space: nowrap",
@@ -492,6 +509,10 @@ function cleanupAllThumbBadges(): void {
 }
 
 function scanCapsules(): void {
+    if (isStaleInstance()) {
+        stopObserving();
+        return;
+    }
     const settings = SettingsContext.value;
     if (!settings.showOnThumbnails) {
         cleanupAllThumbBadges();
@@ -538,6 +559,7 @@ function scanCapsules(): void {
         const img = getCoverImage(capsule);
         const target = (img?.parentElement || capsule) as HTMLElement;
         if (!target || visitedTargets.has(target)) return;
+        if (!img && capsule.querySelector(`.${BADGE_CLASS}`)) return;
         visitedTargets.add(target);
         if (
             isMediaCardElement(capsule) ||
@@ -554,16 +576,22 @@ function scanCapsules(): void {
 }
 
 function debouncedScan(): void {
+    if (isStaleInstance()) {
+        stopObserving();
+        return;
+    }
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
         debounceTimer = null;
-        scanCapsules();
+        if (!isStaleInstance()) scanCapsules();
     }, 120);
 }
 
 async function refreshCatalogAndScan(): Promise<void> {
+    if (isStaleInstance()) return;
     if (SettingsContext.value.enableLbkIntegration !== false) {
         const res = await getLbkCatalogMap();
+        if (isStaleInstance()) return;
         if (res.available) {
             catalogMap = res.games;
             catalogLoaded = true;
@@ -573,7 +601,7 @@ async function refreshCatalogAndScan(): Promise<void> {
         catalogMap = {};
         catalogLoaded = false;
     }
-    scanCapsules();
+    if (!isStaleInstance()) scanCapsules();
 }
 
 function stopObserving(): void {
@@ -589,10 +617,23 @@ function stopObserving(): void {
         clearTimeout(debounceTimer);
         debounceTimer = null;
     }
+    if (initTimer) {
+        clearTimeout(initTimer);
+        initTimer = null;
+    }
+    if (bodyWaitTimer) {
+        clearTimeout(bodyWaitTimer);
+        bodyWaitTimer = null;
+    }
+    if (searchTimer) {
+        clearTimeout(searchTimer);
+        searchTimer = null;
+    }
 }
 
 function startObserving(): void {
     stopObserving();
+    if (isStaleInstance()) return;
 
     if (!SettingsContext.value.showOnThumbnails) {
         cleanupAllThumbBadges();
@@ -601,8 +642,9 @@ function startObserving(): void {
 
     const win = getBigPictureWindow();
     if (!win?.document?.body) {
-        setTimeout(() => {
-            if (SettingsContext.value.showOnThumbnails) startObserving();
+        bodyWaitTimer = setTimeout(() => {
+            bodyWaitTimer = null;
+            if (!isStaleInstance() && SettingsContext.value.showOnThumbnails) startObserving();
         }, 1200);
         return;
     }
@@ -616,7 +658,7 @@ function startObserving(): void {
     observer = new MutationObserver((mutations) => {
         const hasExternalAddition = mutations.some((m) =>
             Array.from(m.addedNodes).some(
-                (node) => !(node instanceof HTMLElement && node.classList.contains(BADGE_CLASS))
+                (node) => !((node as Element)?.nodeType === 1 && (node as Element)?.classList?.contains?.(BADGE_CLASS))
             )
         );
         if (hasExternalAddition) {
@@ -637,6 +679,10 @@ export function initThumbnailPatch(): () => void {
     } catch {
         // ignore
     }
+
+    const gen = (Number((window as any)[THUMB_GEN_KEY]) || 0) + 1;
+    (window as any)[THUMB_GEN_KEY] = gen;
+    activeGeneration = gen;
 
     const homePatch = routerHook.addPatch("/library/home", (tree: any) => {
         setTimeout(scanCapsules, 100);
@@ -677,12 +723,20 @@ export function initThumbnailPatch(): () => void {
     });
 
     // Initial kick-off in case user is already on Home/Library
-    setTimeout(() => {
+    initTimer = setTimeout(() => {
+        initTimer = null;
+        if (isStaleInstance()) return;
         void refreshCatalogAndScan();
         startObserving();
     }, 500);
 
     const cleanup = () => {
+        if (activeGeneration === gen) {
+            activeGeneration = 0;
+        }
+        if ((window as any)[THUMB_GEN_KEY] === gen) {
+            (window as any)[THUMB_GEN_KEY] = gen + 1;
+        }
         routerHook.removePatch("/library/home", homePatch);
         routerHook.removePatch("/library", libraryPatch);
         routerHook.removePatch("/search", searchPatch);

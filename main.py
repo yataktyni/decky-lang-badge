@@ -777,7 +777,97 @@ def _find_droiddeck_lbk_dir() -> Optional[str]:
     return None
 
 
+def _wrap_droiddeck_env(bin_path: str, base_args: str, workdir: str) -> Tuple[str, str, str]:
+    env_bin = shutil.which("env") or "/usr/bin/env"
+    if os.path.isfile(env_bin):
+        quoted_bin = shlex.quote(bin_path)
+        wrapped_args = f"-u GAMESCOPE_WAYLAND_DISPLAY {quoted_bin} {base_args}".strip()
+        return (env_bin, wrapped_args, workdir)
+    return (bin_path, base_args, workdir)
+
+
+def _ensure_droiddeck_extracted_lbk(
+    appimage_path: str,
+    user_home: str,
+    uid: Optional[int] = None,
+    gid: Optional[int] = None,
+) -> Optional[str]:
+    """Unpack an x86_64 AppImage once via droiddeck-fex so Gaming Mode never hits FUSE/tmp re-extraction crashes."""
+    if not appimage_path or not os.path.isfile(appimage_path) or not os.path.isfile(DROIDDECK_FEX):
+        return None
+    cache_dir = os.path.join(user_home, ".cache", "decky-lbk-appimage")
+    app_dir = os.path.join(cache_dir, "app")
+    app_run = os.path.join(app_dir, "AppRun")
+    source_file = os.path.join(cache_dir, ".source")
+    try:
+        st = os.stat(appimage_path)
+        stamp = f"{os.path.realpath(appimage_path)}\n{st.st_size}:{getattr(st, 'st_mtime_ns', int(st.st_mtime))}"
+    except OSError:
+        return None
+
+    if os.path.isfile(app_run) and os.path.isfile(source_file):
+        try:
+            with open(source_file, "r", encoding="utf-8", errors="ignore") as f:
+                if f.read().strip() == stamp.strip():
+                    return cache_dir
+        except OSError:
+            pass
+
+    work_dir = f"{cache_dir}.tmp"
+    try:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        os.makedirs(work_dir, exist_ok=True)
+        proc = subprocess.run(
+            [DROIDDECK_FEX, "extract", appimage_path],
+            cwd=work_dir,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if proc.returncode != 0:
+            decky.logger.warn(f"[LBK] droiddeck-fex extract failed ({proc.returncode}): {(proc.stderr or '')[:200]}")
+            shutil.rmtree(work_dir, ignore_errors=True)
+            return None
+
+        candidate_root = os.path.join(work_dir, "squashfs-root")
+        resolved_root = os.path.realpath(candidate_root) if os.path.exists(candidate_root) else ""
+        if not resolved_root or not os.path.isdir(resolved_root):
+            alt_root = os.path.join(work_dir, "AppDir")
+            resolved_root = alt_root if os.path.isdir(alt_root) else ""
+        if not resolved_root or not os.path.isfile(os.path.join(resolved_root, "AppRun")):
+            shutil.rmtree(work_dir, ignore_errors=True)
+            return None
+
+        target_app = os.path.join(work_dir, "app")
+        if os.path.realpath(resolved_root) != os.path.realpath(target_app):
+            os.replace(resolved_root, target_app)
+        if os.path.islink(candidate_root):
+            try:
+                os.unlink(candidate_root)
+            except OSError:
+                pass
+        os.chmod(os.path.join(target_app, "AppRun"), 0o755)
+        for fname, content in (("arch", "x86_64"), ("fex", "auto"), ("name", "LBK Launcher"), (".source", stamp)):
+            with open(os.path.join(work_dir, fname), "w", encoding="utf-8") as f:
+                f.write(content)
+
+        shutil.rmtree(cache_dir, ignore_errors=True)
+        os.makedirs(os.path.dirname(cache_dir), exist_ok=True)
+        os.replace(work_dir, cache_dir)
+        _chown_if_root(cache_dir, uid, gid)
+        return cache_dir
+    except Exception as e:
+        decky.logger.warn(f"[LBK] Could not extract AppImage for DroidDeck: {e}")
+        shutil.rmtree(work_dir, ignore_errors=True)
+        return None
+
+
 def _build_droiddeck_launch(method: str, launcher_path: str, user_home: str) -> Optional[Tuple[str, str, str]]:
+    if method == "droiddeck-appimage":
+        extracted = _ensure_droiddeck_extracted_lbk(launcher_path, user_home)
+        if extracted:
+            method, launcher_path = "droiddeck-dir", extracted
+
     if method == "droiddeck-dir":
         fex_mode = "auto"
         arch = ""
@@ -798,7 +888,7 @@ def _build_droiddeck_launch(method: str, launcher_path: str, user_home: str) -> 
 
         if fex_mode != "off" and os.path.isfile(DROIDDECK_APPIMAGE_RUN):
             base_args = f"{shlex.quote(launcher_path)} --no-sandbox --disable-gpu-sandbox"
-            return (DROIDDECK_APPIMAGE_RUN, base_args, launcher_path)
+            return _wrap_droiddeck_env(DROIDDECK_APPIMAGE_RUN, base_args, launcher_path)
 
         app_run = os.path.join(launcher_path, "app", "AppRun")
         if arch in ("x86_64", "i386") and os.path.isfile(DROIDDECK_GAME_GPU) and os.path.isfile(DROIDDECK_FEX):
@@ -806,10 +896,10 @@ def _build_droiddeck_launch(method: str, launcher_path: str, user_home: str) -> 
                 f"--chromium -- {shlex.quote(DROIDDECK_FEX)} run --mode on -- "
                 f"{shlex.quote(app_run)} --no-sandbox --disable-gpu-sandbox --ozone-platform=x11"
             )
-            return (DROIDDECK_GAME_GPU, base_args, os.path.dirname(app_run) or launcher_path)
+            return _wrap_droiddeck_env(DROIDDECK_GAME_GPU, base_args, os.path.dirname(app_run) or launcher_path)
         if os.path.isfile(DROIDDECK_GAME_GPU):
             base_args = f"--chromium -- {shlex.quote(app_run)} --no-sandbox --disable-gpu-sandbox --ozone-platform=x11"
-            return (DROIDDECK_GAME_GPU, base_args, os.path.dirname(app_run) or launcher_path)
+            return _wrap_droiddeck_env(DROIDDECK_GAME_GPU, base_args, os.path.dirname(app_run) or launcher_path)
         return (app_run, "--no-sandbox --disable-gpu-sandbox --ozone-platform=x11", os.path.dirname(app_run) or launcher_path)
 
     if method == "droiddeck-appimage":
@@ -818,10 +908,10 @@ def _build_droiddeck_launch(method: str, launcher_path: str, user_home: str) -> 
                 f"--chromium -- {shlex.quote(DROIDDECK_APPIMAGE_EXEC)} {shlex.quote(launcher_path)} "
                 "--no-sandbox --disable-gpu-sandbox --ozone-platform=x11"
             )
-            return (DROIDDECK_GAME_GPU, base_args, user_home)
+            return _wrap_droiddeck_env(DROIDDECK_GAME_GPU, base_args, user_home)
         if os.path.isfile(DROIDDECK_APPIMAGE_EXEC):
             base_args = f"{shlex.quote(launcher_path)} --no-sandbox --disable-gpu-sandbox --ozone-platform=x11"
-            return (DROIDDECK_APPIMAGE_EXEC, base_args, user_home)
+            return _wrap_droiddeck_env(DROIDDECK_APPIMAGE_EXEC, base_args, user_home)
     return None
 
 
@@ -1266,6 +1356,8 @@ def _install_lbk_appimage_sync(
             _chown_if_root(target_path, uid, gid)
         except OSError:
             pass
+        if _is_droiddeck():
+            _ensure_droiddeck_extracted_lbk(target_path, user_home, uid, gid)
         migrated = _sync_flatpak_data_to_native(user_home, uid, gid)
         status = _get_lbk_status_sync()
         return {"success": True, "method": "appimage", "path": target_path, "migrated_count": migrated, "status": status}
@@ -1298,6 +1390,8 @@ def _install_lbk_appimage_sync(
             except OSError:
                 pass
         os.replace(tmp_path, target_path)
+        if _is_droiddeck():
+            _ensure_droiddeck_extracted_lbk(target_path, user_home, uid, gid)
         migrated = _sync_flatpak_data_to_native(user_home, uid, gid)
 
         status = _get_lbk_status_sync()
@@ -1451,9 +1545,10 @@ def _open_in_lbk_sync(slug: str, team: str, shortcut_exe: str = "", allow_empty:
     if shortcut_exe:
         flatpak = shutil.which("flatpak") or "/usr/bin/flatpak"
         real_shortcut = os.path.realpath(shortcut_exe)
+        env_bin = shutil.which("env") or "/usr/bin/env"
         droiddeck_bins = {
             os.path.realpath(p)
-            for p in (DROIDDECK_APPIMAGE_RUN, DROIDDECK_APPIMAGE_EXEC, DROIDDECK_GAME_GPU)
+            for p in (env_bin, DROIDDECK_APPIMAGE_RUN, DROIDDECK_APPIMAGE_EXEC, DROIDDECK_GAME_GPU)
             if os.path.isfile(p)
         }
         if real_shortcut == os.path.realpath(flatpak):

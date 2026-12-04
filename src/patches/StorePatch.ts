@@ -327,7 +327,7 @@ async function refreshStoreTiles(): Promise<void> {
     const languages = [...new Set([...names, "spanish", "portuguese", "portuguese - portugal", "russian"].filter(language.storeMatch))];
     const uiLang = resolveUiLanguage(settings.targetLanguage, language);
     const labels = { official: t("official", uiLang), community: t("community", uiLang), installed: t("lbk_installed", uiLang) };
-    const config = { flag: language.flag, languages, position: "top-right", catalog, cached: getCachedBadgeStatuses(language.code), labels };
+    const config = { flag: language.flag, languages, position: "bottom-right", catalog, cached: getCachedBadgeStatuses(language.code), labels };
     socket.send(JSON.stringify({
         id: messageId++, method: "Runtime.evaluate",
         params: { expression: `(${installStoreTiles.toString()})(${JSON.stringify(config)})` },

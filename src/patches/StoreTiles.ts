@@ -24,12 +24,45 @@ export function installStoreTiles(config: TileConfig): void {
     let running = 0;
     let pausedUntil = 0;
 
+    const isIgnoredImg = (img: HTMLImageElement): boolean => {
+        if (img.getAttribute("role") === "presentation") return true;
+        if (img.classList?.contains("curator_capsule_avatar")) return true;
+        if (img.closest?.(".avatar, .curator_capsule_link, .main_reason_topseller")) return true;
+        const src = img.getAttribute("src") || "";
+        return /blank\.gif|rank_icon|\/avatars\//i.test(src);
+    };
+
+    const getCoverImage = (root: Element | null | undefined): HTMLImageElement | null => {
+        if (!root) return null;
+        const explicit = root.querySelector?.(".match_img img, .search_capsule img, img.tab_row_capsule, img.sale_capsule_image") as HTMLImageElement | null;
+        if (explicit && !isIgnoredImg(explicit)) return explicit;
+        const imgs = Array.from(root.querySelectorAll?.("img") || []) as HTMLImageElement[];
+        let best: HTMLImageElement | null = null;
+        let bestArea = -1;
+        for (const img of imgs) {
+            if (isIgnoredImg(img)) continue;
+            const r = img.getBoundingClientRect?.();
+            const area = r ? r.width * r.height : 0;
+            if (!best || area > bestArea) {
+                best = img;
+                bestArea = area;
+            }
+        }
+        return best;
+    };
+
     const getBadgeTarget = (tile: HTMLElement): HTMLElement => {
         if (tile.matches?.("a.match")) {
             return (tile.querySelector?.(".match_img") as HTMLElement) || tile;
         }
         if (tile.matches?.("a.search_result_row")) {
             return (tile.querySelector?.(".search_capsule") as HTMLElement) || tile;
+        }
+        const capsule = tile.querySelector?.(".tab_item_header.capsule_image_ctn, .tab_item_header .capsule_image_ctn, .capsule_image_ctn") as HTMLElement | null;
+        if (capsule) return capsule;
+        const cover = getCoverImage(tile);
+        if (cover?.parentElement && cover.parentElement !== tile && tile.contains(cover.parentElement)) {
+            return cover.parentElement;
         }
         return tile;
     };
@@ -51,17 +84,52 @@ export function installStoreTiles(config: TileConfig): void {
         const text = entry?.installed ? `${config.flag} ${entry.has_update ? "⬆" : "✓"}`
             : official ? config.flag : entry ? `${config.flag} LBK` : config.cached[appId] === "COMMUNITY" ? config.flag : "";
         if (!text) return;
+
+        const coverImg = getCoverImage(target) || getCoverImage(tile);
+        const targetRect = target.getBoundingClientRect();
+        const imgRect = coverImg?.getBoundingClientRect();
+        const hasBgCapsule = target.hasAttribute?.("data-background-image2x-url") || target.hasAttribute?.("data-background-image-url");
+        if (!hasBgCapsule && coverImg && imgRect && imgRect.width > 0 && (imgRect.width < 32 || imgRect.height < 16)) {
+            if (!coverImg.dataset.localizationLoadHooked) {
+                coverImg.dataset.localizationLoadHooked = "1";
+                coverImg.addEventListener("load", () => {
+                    delete coverImg.dataset.localizationLoadHooked;
+                    if (!disposed) apply(tile, appId);
+                }, { once: true });
+            }
+            return;
+        }
+
+        let insetTop = 0;
+        let insetRight = 0;
+        let insetBottom = 0;
+        let insetLeft = 0;
+        if (coverImg && targetRect.width >= 32 && targetRect.height >= 20 && imgRect && imgRect.width >= 32 && imgRect.height >= 20) {
+            const top = Math.max(0, Math.round(imgRect.top - targetRect.top));
+            const right = Math.max(0, Math.round(targetRect.right - imgRect.right));
+            const bottom = Math.max(0, Math.round(targetRect.bottom - imgRect.bottom));
+            const left = Math.max(0, Math.round(imgRect.left - targetRect.left));
+            if (top + bottom < targetRect.height - 16 && left + right < targetRect.width - 24) {
+                insetTop = top;
+                insetRight = right;
+                insetBottom = bottom;
+                insetLeft = left;
+            }
+        }
+
         ensureRelative(target);
         const badge = document.createElement("span");
         badge.className = badgeClass;
         badge.textContent = text;
         badge.setAttribute("aria-label", entry?.installed ? config.labels.installed : official ? config.labels.official : config.labels.community);
         badge.title = badge.getAttribute("aria-label") || "";
-        const [vertical, horizontal] = (config.position || "top-right").split("-");
-        const isCompact = target !== tile;
+        const [vertical, horizontal] = (config.position || "bottom-right").split("-");
+        const isCompact = (target.matches?.(".match_img, .search_capsule, .tab_item_header") ?? false) || (!!imgRect && imgRect.height > 0 && imgRect.height < 76);
         const pad = isCompact ? "1px 4px" : "2px 6px";
-        const edge = isCompact ? "3px" : "6px";
-        badge.style.cssText = `position:absolute;${vertical === "bottom" ? "bottom" : "top"}:${edge};${horizontal === "left" ? "left" : "right"}:${edge};z-index:10;pointer-events:none;border-radius:6px;padding:${pad};font-size:${isCompact ? "10px" : "11px"};font-weight:bold;background:${entry?.installed ? "#10b981" : official ? "#28a745" : "#ffc107"};color:${!official && !entry?.installed ? "#000" : "#fff"}`;
+        const edge = isCompact ? 3 : 6;
+        const vertCss = vertical === "bottom" ? `bottom:${edge + insetBottom}px` : `top:${edge + insetTop}px`;
+        const horizCss = horizontal === "left" ? `left:${edge + insetLeft}px` : `right:${edge + insetRight}px`;
+        badge.style.cssText = `position:absolute;${vertCss};${horizCss};z-index:10;pointer-events:none;border-radius:6px;padding:${pad};font-size:${isCompact ? "10px" : "11px"};font-weight:bold;background:${entry?.installed ? "#10b981" : official ? "#28a745" : "#ffc107"};color:${!official && !entry?.installed ? "#000" : "#fff"}`;
         target.appendChild(badge);
     };
 
@@ -181,10 +249,13 @@ export function installStoreTiles(config: TileConfig): void {
             if (!tile.isConnected || extractAppId(tile) !== id) {
                 attached.delete(tile);
                 restore(tile);
+            } else if (visibleCards.has(tile) && !tile.querySelector(`.${badgeClass}`)) {
+                apply(tile, id);
             }
         }
         document.querySelectorAll<HTMLElement>('a[href*="/app/"], a[data-ds-appid]').forEach((tile) => {
-            if (attached.has(tile) || !tile.querySelector("img, [data-background-image2x-url]")) return;
+            if (attached.has(tile)) return;
+            if (!getCoverImage(tile) && !tile.querySelector("[data-background-image2x-url]")) return;
             const appId = extractAppId(tile);
             if (!appId) return;
             const rect = tile.getBoundingClientRect();
@@ -210,7 +281,7 @@ export function installStoreTiles(config: TileConfig): void {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ["href", "style", "class", "data-ds-appid"],
+        attributeFilter: ["href", "src", "style", "class", "data-ds-appid"],
     });
     scan();
     page.__localizationTilesCleanup = () => {
