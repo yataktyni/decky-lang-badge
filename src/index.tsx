@@ -18,6 +18,7 @@ import { resolveTargetLanguage } from "./languages";
 import { initStorePatch } from "./patches/StorePatch";
 import { initThumbnailPatch } from "./patches/ThumbnailPatch";
 import { openInSteamBrowser } from "./utils";
+import { startLbkAchievements } from "./lbk-achievements";
 
 // Declare appStore for non-Steam game detection
 declare const appStore: {
@@ -245,6 +246,7 @@ export default definePlugin(() => {
 
     // Initialize library & home thumbnail badges
     const stopThumbnailPatch = initThumbnailPatch();
+    const stopLbkAchievements = startLbkAchievements();
 
     return {
         name: "Decky Localization Badge",
@@ -255,6 +257,7 @@ export default definePlugin(() => {
             routerHook.removePatch("/library/app/:appid", libraryPatch);
             stopStorePatch();
             stopThumbnailPatch();
+            stopLbkAchievements();
         },
     };
 });

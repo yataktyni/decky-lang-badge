@@ -1,10 +1,12 @@
 // decky-lang-badge/src/patches/StorePatch.ts
+import React from "react";
 import { call, fetchNoCors, routerHook } from "@decky/api";
-import { findModuleExport } from "@decky/ui";
+import { findModuleExport, showModal } from "@decky/ui";
 import { BehaviorSubject } from "rxjs";
 import { SettingsContext } from "../hooks/useSettings";
 import { getCachedBadgeStatuses } from "../hooks/useBadgeStatus";
-import { LbkTranslationsResult, getLbkCatalogMap, lbkRefresh$ } from "../hooks/useLbkTranslations";
+import { LbkTranslation, LbkTranslationsResult, getLbkCatalogMap, lbkRefresh$ } from "../hooks/useLbkTranslations";
+import { LbkModal } from "../components/LbkModal";
 import { SUPPORTED_LANGUAGES, isOfficialLanguageInStoreText, resolveTargetLanguage } from "../languages";
 import { installStoreTiles } from "./StoreTiles";
 import { t, resolveUiLanguage } from "../translations";
@@ -42,6 +44,32 @@ let tabPollInterval: ReturnType<typeof setInterval> | null = null;
 let messageId = 1;
 let wsReady = false;
 let tilesGeneration = 0;
+
+interface StoreLbkModalPayload {
+    appId: string;
+    gameName: string;
+    translations: LbkTranslation[];
+    kuliUrl: string | null;
+    lang: string;
+}
+
+let latestStoreLbkPayload: StoreLbkModalPayload | null = null;
+const STORE_LBK_BINDING_NAME = "__ukrOpenLbkModal";
+const STORE_LBK_CONSOLE_PREFIX = "__UKR_OPEN_LBK__:";
+
+function openStoreLbkModal(appId: string): void {
+    const payload = latestStoreLbkPayload;
+    if (!payload || payload.appId !== appId || typeof showModal !== "function") return;
+    showModal(
+        React.createElement(LbkModal, {
+            gameName: payload.gameName,
+            appId: payload.appId,
+            translations: payload.translations,
+            kuliUrl: payload.kuliUrl,
+            lang: payload.lang,
+        })
+    );
+}
 
 interface Tab {
     id: string;
@@ -177,7 +205,7 @@ async function injectBadgeIntoStore(appId: string) {
             ? `<span style="font-size:11px;padding:1px 5px;border-radius:4px;background:rgba(0,0,0,0.2);line-height:1.3;">${isLbkInstalled && status === "OFFICIAL" ? "✓ LBK" : "LBK"}</span>`
             : "";
 
-        const isClickable = confirmedOnKuli || Boolean(russianUrl);
+        const isClickable = hasLbk || confirmedOnKuli || Boolean(russianUrl);
         const safeOffsetX = Number(SettingsContext.value.storeOffsetX) || 0;
         const safeOffsetY = Number(SettingsContext.value.storeOffsetY) || 0;
         const safeKuliUrl = russianUrl || (confirmedOnKuli
@@ -186,6 +214,30 @@ async function injectBadgeIntoStore(appId: string) {
 
         // Abort if user navigated to another app while we were fetching
         if (storeAppId$.value !== appId || storeWebSocket !== socket || SettingsContext.value !== settings || !SettingsContext.value.showOnStore) return;
+
+        if (hasLbk && lbkData) {
+            latestStoreLbkPayload = {
+                appId,
+                gameName,
+                translations: lbkData.translations,
+                kuliUrl: safeKuliUrl || null,
+                lang: uiLang,
+            };
+        } else if (latestStoreLbkPayload?.appId === appId) {
+            latestStoreLbkPayload = null;
+        }
+
+        const clickHandlerScript = hasLbk
+            ? `badge.onclick = function() {
+                if (typeof window[${JSON.stringify(STORE_LBK_BINDING_NAME)}] === "function") {
+                  window[${JSON.stringify(STORE_LBK_BINDING_NAME)}](${JSON.stringify(appId)});
+                } else {
+                  console.debug(${JSON.stringify(STORE_LBK_CONSOLE_PREFIX)} + ${JSON.stringify(appId)});
+                }
+              };`
+            : isClickable
+                ? `badge.onclick = function() { window.open(${JSON.stringify(safeKuliUrl)}, "_blank"); };`
+                : "";
 
         const injectScript = `
         (function() {
@@ -213,12 +265,10 @@ async function injectBadgeIntoStore(appId: string) {
             if (checks > 20) clearInterval(posInterval);
           }, 100);
 
-          badge.style.cssText += 'position: fixed; left: calc(50% + ${safeOffsetX}px); transform: translateX(-50%); z-index: 999999; background: ${config.bg}; padding: 6px 12px; border-radius: 8px; color: ${config.text}; cursor: ${isClickable ? "pointer" : "default"}; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px ${config.shadow}; font-family: "Motiva Sans", sans-serif; font-weight: bold; transition: all 0.3s ease;';
+          badge.style.cssText += 'position: fixed; left: calc(50% + ${safeOffsetX}px); transform: translateX(-50%); z-index: 999999; background: ${config.bg}; padding: 6px 12px; border-radius: 6px; color: ${config.text}; cursor: ${isClickable ? "pointer" : "default"}; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px ${config.shadow}; font-family: "Motiva Sans", sans-serif; font-weight: bold; transition: all 0.3s ease;';
           badge.innerHTML = ${JSON.stringify(`<span style="font-size: 20px; line-height: 1;">${flag}</span>${iconSvg}<span style="font-size: 14px;">${label}</span>${lbkPillHtml}`)};
 
-          ${isClickable ? `
-          badge.onclick = function() { window.open(${JSON.stringify(safeKuliUrl)}, "_blank"); };
-          ` : ""}
+          ${clickHandlerScript}
           document.body.appendChild(badge);
         })();
       `;
@@ -331,6 +381,7 @@ function attachStoreWebSocket(storeTab: Tab): void {
         if (ws !== storeWebSocket || !isStoreMounted) return;
         ws.send(JSON.stringify({ id: messageId++, method: "Page.enable" }));
         ws.send(JSON.stringify({ id: messageId++, method: "Runtime.enable" }));
+        ws.send(JSON.stringify({ id: messageId++, method: "Runtime.addBinding", params: { name: STORE_LBK_BINDING_NAME } }));
 
         setTimeout(() => {
             if (ws !== storeWebSocket || !isStoreMounted || ws.readyState !== WebSocket.OPEN) return;
@@ -347,6 +398,17 @@ function attachStoreWebSocket(storeTab: Tab): void {
         if (!isStoreMounted || event.target !== storeWebSocket) return;
         try {
             const data = JSON.parse(event.data);
+            if (data.method === "Runtime.bindingCalled" && data.params?.name === STORE_LBK_BINDING_NAME) {
+                openStoreLbkModal(String(data.params?.payload || ""));
+                return;
+            }
+            if (data.method === "Runtime.consoleAPICalled") {
+                const firstArg = String(data.params?.args?.[0]?.value || "");
+                if (firstArg.startsWith(STORE_LBK_CONSOLE_PREFIX)) {
+                    openStoreLbkModal(firstArg.slice(STORE_LBK_CONSOLE_PREFIX.length));
+                    return;
+                }
+            }
             const navUrl =
                 data.method === "Page.frameNavigated"
                     ? data.params?.frame?.url
@@ -415,6 +477,7 @@ function disconnectStoreDebugger() {
     isStoreMounted = false;
     wsReady = false;
     currentWsUrl = null;
+    latestStoreLbkPayload = null;
     storeAppId$.next("");
 
     if (tabPollInterval) {

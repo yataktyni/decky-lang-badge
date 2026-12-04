@@ -65,5 +65,25 @@ describe("translations", () => {
     expect(resolveUiLanguage("auto", resolveTargetLanguage("auto", "es-CO"), "es-CO")).toBe("es-419");
     expect(resolveUiLanguage("auto", resolveTargetLanguage("auto", "en-US"), "en-US")).toBe("en");
   });
+
+  it("defines every translation key across all 30 languages with no em-dashes", async () => {
+    const fs = await import("node:fs");
+    const vm = await import("node:vm");
+    const src = fs.readFileSync("src/translations.ts", "utf8");
+    const match = src.match(/const translations[^=]*=\s*(\{[\s\S]*?\n\});/);
+    expect(match).toBeTruthy();
+    const dictMap = vm.runInNewContext(`(${match![1]})`) as Record<string, Record<string, string>>;
+    const langs = [...SUPPORTED_LANGUAGES.map((l) => l.code), "ru"];
+    const enKeys = Object.keys(dictMap.en);
+    expect(Object.keys(dictMap).length).toBe(langs.length);
+    for (const code of langs) {
+      expect(dictMap[code], `Missing dict for ${code}`).toBeTruthy();
+      for (const key of enKeys) {
+        const val = dictMap[code][key];
+        expect(typeof val === "string" && val.trim().length > 0, `Missing "${key}" in "${code}"`).toBe(true);
+        expect(val.includes("\u2014"), `Em-dash in "${code}.${key}"`).toBe(false);
+      }
+    }
+  });
 });
 

@@ -376,7 +376,7 @@ async def test_get_lbk_status_and_translations(tmp_path, monkeypatch):
 
     plugin = main.Plugin()
     status = await plugin.get_lbk_status()
-    assert status["installed"] is True
+    assert status["installed"] is False
     assert status["db_found"] is True
     assert status["db_path"] == str(db_path)
 
@@ -421,6 +421,31 @@ async def test_open_in_lbk_launches_detached(tmp_path, monkeypatch):
     assert "com.lbk.launcher" in spec["args"]
     assert "lbk://games/hollow-knight/%D0%9A%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%B0%20%D0%90" in spec["args"]
 
+    result = await plugin.launch_lbk_launcher()
+    assert result["success"] is True
+    assert launched["cmd"] == ["flatpak", "run", "com.lbk.launcher"]
+
+
+@pytest.mark.asyncio
+async def test_lbk_deep_link_uses_shortcut_installation_and_rejects_other_paths(tmp_path, monkeypatch):
+    launched = []
+    appimage = tmp_path / "LBK-Launcher.AppImage"
+    appimage.write_text("test")
+    appimage.chmod(0o755)
+    monkeypatch.setattr(main, "_get_decky_user_home", lambda: str(tmp_path))
+    monkeypatch.setattr(main, "_get_decky_user", lambda: "deck")
+    monkeypatch.setattr(main, "_find_lbk_launcher", lambda _: ("flatpak", "com.lbk.launcher"))
+    monkeypatch.setattr(main.subprocess, "Popen", lambda cmd, **kwargs: launched.append(cmd))
+    result = await main.Plugin().open_in_lbk("hollow-knight", "team", str(appimage))
+    assert result["success"] is True
+    assert launched[0][0] == str(appimage)
+    assert "--no-sandbox" in launched[0]
+    assert "--disable-gpu-sandbox" in launched[0]
+    assert launched[0][-1].startswith("lbk://games/hollow-knight/")
+    result = await main.Plugin().open_in_lbk("hollow-knight", "team", "/bin/sh")
+    assert result["success"] is False
+    assert len(launched) == 1
+
 
 @pytest.mark.asyncio
 async def test_get_lbk_catalog_map_and_update_flag(tmp_path, monkeypatch):
@@ -445,38 +470,7 @@ async def test_get_lbk_catalog_map_and_update_flag(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_install_lbk_launcher_runs_flatpak_install(tmp_path, monkeypatch):
-    captured = {}
-
-    class FakeProc:
-        returncode = 0
-        stdout = "Installed com.lbk.launcher"
-        stderr = ""
-
-    def fake_run(cmd, **kwargs):
-        captured["cmd"] = cmd
-        return FakeProc()
-
-    monkeypatch.setattr(main.shutil, "which", lambda name: "/usr/bin/flatpak" if name == "flatpak" else None)
-    monkeypatch.setattr(main, "_get_decky_user_home", lambda: str(tmp_path))
-    monkeypatch.setattr(main, "_get_decky_user", lambda: "deck")
-    monkeypatch.setattr(main.subprocess, "run", fake_run)
-
-    plugin = main.Plugin()
-    res = await plugin.install_lbk_launcher()
-    assert res["success"] is True
-    assert res["method"] == "flatpak"
-    assert captured["cmd"][0:2] == ["/usr/bin/flatpak", "install"]
-    assert main.LBK_FLATPAKREF_URL in captured["cmd"]
-
-
-@pytest.mark.asyncio
-async def test_install_lbk_launcher_falls_back_to_appimage_on_flatpak_failure(tmp_path, monkeypatch):
-    class FailingProc:
-        returncode = 1
-        stdout = ""
-        stderr = "flatpak unsupported on this system"
-
+async def test_install_lbk_launcher_installs_appimage_even_when_flatpak_available(tmp_path, monkeypatch):
     class FakeStream:
         def __init__(self, payload: bytes):
             self._chunks = [payload, b""]
@@ -499,7 +493,7 @@ async def test_install_lbk_launcher_falls_back_to_appimage_on_flatpak_failure(tm
     monkeypatch.setattr(main.shutil, "which", lambda name: "/usr/bin/flatpak" if name == "flatpak" else None)
     monkeypatch.setattr(main, "_get_decky_user_home", lambda: str(tmp_path))
     monkeypatch.setattr(main, "_get_decky_user", lambda: "deck")
-    monkeypatch.setattr(main.subprocess, "run", lambda cmd, **kwargs: FailingProc())
+    monkeypatch.setattr(main.subprocess, "run", lambda *a, **kw: pytest.fail("flatpak should not run during AppImage install"))
     monkeypatch.setattr(
         main,
         "_sync_http_get",
@@ -526,6 +520,130 @@ async def test_install_lbk_launcher_falls_back_to_appimage_on_flatpak_failure(tm
     assert requested_urls == [
         "https://github.com/Vadko/lbk-launcher/releases/download/v2.25.2/LBK-Launcher-linux.AppImage"
     ]
+
+
+@pytest.mark.asyncio
+async def test_reinstall_lbk_launcher_overwrites_existing_appimage(tmp_path, monkeypatch):
+    apps_dir = tmp_path / "Applications"
+    apps_dir.mkdir()
+    existing = apps_dir / "LBK-Launcher-linux.AppImage"
+    existing.write_bytes(b"old")
+    existing.chmod(0o755)
+
+    class FakeStream:
+        def __init__(self, payload: bytes):
+            self._chunks = [payload, b""]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, _size=-1):
+            return self._chunks.pop(0)
+
+    monkeypatch.setattr(main.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(main, "_get_decky_user_home", lambda: str(tmp_path))
+    monkeypatch.setattr(main, "_get_decky_user", lambda: "deck")
+    monkeypatch.setattr(
+        main,
+        "_sync_http_get",
+        lambda _url: json.dumps({
+            "assets": [
+                {
+                    "name": "LBK-Launcher-linux.AppImage",
+                    "browser_download_url": "https://github.com/Vadko/lbk-launcher/releases/download/v2.25.2/LBK-Launcher-linux.AppImage",
+                }
+            ]
+        }),
+    )
+    monkeypatch.setattr(main.urllib.request, "urlopen", lambda *a, **kw: FakeStream(b"new-appimage"))
+
+    res = await main.Plugin().reinstall_lbk_launcher()
+    assert res["success"] is True
+    assert existing.read_bytes() == b"new-appimage"
+
+
+@pytest.mark.asyncio
+async def test_uninstall_lbk_flatpak_removes_user_flatpak_and_preserves_data(tmp_path, monkeypatch):
+    fp_active = tmp_path / ".local/share/flatpak/app/com.lbk.launcher/x86_64/stable/active/files"
+    fp_active.mkdir(parents=True)
+    db_path = tmp_path / ".var/app/com.lbk.launcher/config/lbk-launcher/lbk.db"
+    db_path.parent.mkdir(parents=True)
+    db_path.touch()
+
+    commands = []
+
+    def fake_run(cmd, **kwargs):
+        commands.append(cmd)
+        if len(cmd) >= 2 and cmd[1] == "uninstall":
+            shutil_rmtree_target = fp_active.parent.parent
+            import shutil
+            shutil.rmtree(shutil_rmtree_target)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(main.shutil, "which", lambda name: "/usr/bin/flatpak" if name == "flatpak" else None)
+    monkeypatch.setattr(main, "_get_decky_user_home", lambda: str(tmp_path))
+    monkeypatch.setattr(main, "_get_decky_user", lambda: "deck")
+    monkeypatch.setattr(main.subprocess, "run", fake_run)
+
+    res = await main.Plugin().uninstall_lbk_flatpak()
+    assert res["success"] is True
+    assert res["status"]["flatpak_installed"] is False
+    assert db_path.is_file()
+    assert ["/usr/bin/flatpak", "uninstall", "--user", "--noninteractive", "-y", "com.lbk.launcher"] in commands
+
+
+def test_appimage_takes_priority_over_flatpak_and_prefers_native_db(tmp_path, monkeypatch):
+    fp_active = tmp_path / ".local/share/flatpak/app/com.lbk.launcher/x86_64/stable/active/files"
+    fp_active.mkdir(parents=True)
+    fp_db = tmp_path / ".var/app/com.lbk.launcher/config/lbk-launcher/lbk.db"
+    fp_db.parent.mkdir(parents=True)
+    fp_db.touch()
+
+    appimage = tmp_path / "Applications/LBK-Launcher-linux.AppImage"
+    appimage.parent.mkdir(parents=True)
+    appimage.write_bytes(b"#!/bin/sh\n")
+    appimage.chmod(0o755)
+
+    monkeypatch.setattr(main, "_get_decky_user_home", lambda: str(tmp_path))
+    monkeypatch.setattr(main.shutil, "which", lambda name: "/usr/bin/flatpak" if name == "flatpak" else None)
+
+    # DB priority when migration is disabled / already finished without copying lbk.db
+    with monkeypatch.context() as mp:
+        mp.setattr(main, "_sync_flatpak_data_to_native", lambda _h: 0)
+        status = main._get_lbk_status_sync()
+        assert status["launch_method"] == "appimage"
+        assert status["launcher_path"] == str(appimage)
+        assert status["flatpak_installed"] is True
+        assert status["db_path"] == str(fp_db)
+
+        native_db = tmp_path / ".config/lbk-launcher/lbk.db"
+        native_db.parent.mkdir(parents=True)
+        native_db.touch()
+        status = main._get_lbk_status_sync()
+        assert status["db_path"] == str(native_db)
+
+
+def test_lbk_status_distinguishes_saved_data_from_installed_flatpak(tmp_path, monkeypatch):
+    db_path = tmp_path / ".var/app/com.lbk.launcher/config/lbk-launcher/lbk.db"
+    db_path.parent.mkdir(parents=True)
+    db_path.touch()
+    monkeypatch.setattr(main, "_get_decky_user_home", lambda: str(tmp_path))
+    monkeypatch.setattr(main.shutil, "which", lambda name: "/usr/bin/flatpak" if name == "flatpak" else "/usr/bin/xdg-open" if name == "xdg-open" else None)
+    root = tmp_path / ".local/share/flatpak/app/com.lbk.launcher/x86_64/stable"
+    root.mkdir(parents=True)
+    status = main._get_lbk_status_sync()
+    assert status["db_found"] is True
+    assert status["installed"] is False
+    assert status["flatpak_installed"] is False
+    assert status["launch_method"] is None
+    (root / "active/files").mkdir(parents=True)
+    status = main._get_lbk_status_sync()
+    assert status["installed"] is True
+    assert status["flatpak_installed"] is True
+    assert status["launch_method"] == "flatpak"
 
 
 def test_http_helpers_pass_explicit_ssl_context(monkeypatch):
@@ -570,3 +688,57 @@ def test_get_ssl_context_prefers_system_ca_bundle(tmp_path, monkeypatch):
 
     assert main._get_ssl_context() == "ctx"
     assert seen_cafile["cafile"] == str(fake_ca)
+
+
+def test_lbk_achievement_strings_read_only_and_validate_files(tmp_path, monkeypatch):
+    db = tmp_path / 'lbk.db'
+    db.touch()
+    directory = tmp_path / 'achievement-strings'
+    directory.mkdir()
+    (directory / '367520.json').write_text(json.dumps({'format': 1, 'appid': 367520, 'strings': {'TEST': {'name': 'Назва'}}}), encoding='utf-8')
+    (directory / '42.json').write_text(json.dumps({'format': 1, 'appid': 43, 'strings': {'TEST': {'name': 'wrong'}}}), encoding='utf-8')
+    (directory / '44.json').write_text('invalid', encoding='utf-8')
+    monkeypatch.setattr(main, '_find_lbk_db', lambda _home: str(db))
+    result = main._get_lbk_achievement_strings_sync()
+    assert result == {'v': 1, 'apps': {'367520': {'TEST': {'name': 'Назва'}}}}
+    assert (directory / '42.json').exists()
+
+
+def test_lbk_workshop_acf_detection_marks_translations_and_catalog_installed(tmp_path, monkeypatch):
+    lbk_dir = tmp_path / ".config/lbk-launcher"
+    lbk_dir.mkdir(parents=True)
+    db_path = lbk_dir / "lbk.db"
+    import sqlite3
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "CREATE TABLE games (id TEXT, steam_app_id INTEGER, slug TEXT, name TEXT, team TEXT, approved INTEGER, hide INTEGER, workshop_id TEXT)"
+        )
+        conn.execute(
+            "INSERT INTO games VALUES (?, ?, ?, ?, ?, 1, 0, ?)",
+            ("ws-1", 588650, "dead_cells", "Dead Cells", "Translator", "2948633576"),
+        )
+        conn.execute(
+            "INSERT INTO games VALUES (?, ?, ?, ?, ?, 1, 0, ?)",
+            ("ws-2", 999999, "other_game", "Other Game", "Translator", "111222333"),
+        )
+
+    steam_lib = tmp_path / ".local/share/Steam/steamapps"
+    ws_dir = steam_lib / "workshop"
+    ws_dir.mkdir(parents=True)
+    (steam_lib / "libraryfolders.vdf").write_text(f'"libraryfolders"\n{{\n  "0"\n  {{\n    "path"\t"{tmp_path / ".local/share/Steam"}"\n  }}\n}}\n', encoding="utf-8")
+    (ws_dir / "appworkshop_588650.acf").write_text(
+        '"AppWorkshop"\n{\n  "appid" "588650"\n  "WorkshopItemsInstalled"\n  {\n    "2948633576"\n    {\n      "size" "1234"\n    }\n  }\n}\n',
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(main, "_get_decky_user_home", lambda: str(tmp_path))
+
+    details = main._get_lbk_translations_sync("588650")
+    assert details["available"] is True
+    assert details["installed_any"] is True
+    assert details["translations"][0]["installed"] is True
+    assert details["translations"][0]["workshop_id"] == "2948633576"
+
+    catalog = main._get_lbk_catalog_map_sync()
+    assert catalog["games"]["588650"]["installed"] is True
+    assert catalog["games"]["999999"]["installed"] is False

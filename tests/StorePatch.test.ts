@@ -1,18 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  call: vi.fn(),
   fetchNoCors: vi.fn(),
   addPatch: vi.fn(),
   removePatch: vi.fn(),
   russianCommunity: vi.fn(),
+  showModal: vi.fn(),
 }));
 
 vi.mock("@decky/api", () => ({
-  call: vi.fn(),
+  call: mocks.call,
   fetchNoCors: mocks.fetchNoCors,
   routerHook: { addPatch: mocks.addPatch, removePatch: mocks.removePatch },
 }));
-vi.mock("@decky/ui", () => ({ findModuleExport: () => undefined }));
+vi.mock("@decky/ui", () => ({ findModuleExport: () => undefined, showModal: mocks.showModal }));
 vi.mock("../src/russianCommunity", () => ({ findTrophyTranslation: mocks.russianCommunity }));
 
 import { initStorePatch } from "../src/patches/StorePatch";
@@ -55,6 +57,62 @@ describe("Store debugger connection", () => {
     } finally { cleanup(); SettingsContext.next(original); }
   });
 
+  it("opens LbkModal instead of redirecting to Kuli when clicking a Store LBK badge", async () => {
+    vi.useFakeTimers();
+    let socket: any;
+    class FakeSocket {
+      static OPEN = 1;
+      readyState = 1;
+      onopen: ((event: any) => void) | null = null;
+      onclose = null;
+      onmessage: ((event: any) => void) | null = null;
+      send = vi.fn();
+      close = vi.fn();
+      constructor() { socket = this; }
+    }
+    vi.stubGlobal("WebSocket", FakeSocket);
+    mocks.call.mockImplementation(async (method: string) => {
+      if (method === "get_lbk_translations") {
+        return {
+          available: true,
+          installed_any: false,
+          translations: [{ id: "1", slug: "game", name: "Game", team: "Team", translation_progress: 100, voice_progress: null, has_voice: false, has_achievements: false, ai: null, installed: false, installed_version: null, deep_link: "lbk://games/game/Team", version: "1.0", status: "released" }],
+        };
+      }
+      return { available: false, games: {} };
+    });
+    mocks.fetchNoCors.mockImplementation(async (url: string) => {
+      if (url.includes("localhost:8080")) {
+        return { json: async () => [{ url: "https://store.steampowered.com/app/490110/", webSocketDebuggerUrl: "ws://store" }] };
+      }
+      if (url.includes("appdetails")) {
+        return { json: async () => ({ "490110": { success: true, data: { name: "The Precinct", supported_languages: "English" } } }) };
+      }
+      return { status: 200, text: async () => "<html><body><h1>The Precinct</h1><p>Спільнота</p></body></html>" };
+    });
+    let openStore: (() => void) | undefined;
+    mocks.addPatch.mockImplementation((route: string, handler: () => void) => { if (route === "/steamweb") openStore = handler; return handler; });
+    const original = SettingsContext.value;
+    SettingsContext.next({ ...original, targetLanguage: "uk", showOnStore: true, showOnThumbnails: true, enableLbkIntegration: true });
+    const cleanup = initStorePatch();
+    try {
+      openStore?.();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.onopen({ target: socket });
+      await vi.advanceTimersByTimeAsync(300);
+      const messages = socket.send.mock.calls.map(([value]: [string]) => JSON.parse(value));
+      const badgeExpr = messages.find((m: any) => m.params?.expression?.includes("ukr-store-badge"))?.params?.expression || "";
+      expect(badgeExpr).toContain("__ukrOpenLbkModal");
+      expect(badgeExpr).not.toContain("window.open(");
+
+      socket.onmessage({
+        target: socket,
+        data: JSON.stringify({ method: "Runtime.bindingCalled", params: { name: "__ukrOpenLbkModal", payload: "490110" } }),
+      });
+      expect(mocks.showModal).toHaveBeenCalledTimes(1);
+    } finally { cleanup(); SettingsContext.next(original); }
+  });
+
   it("shows a community badge and source link on a Russian store game page", async () => {
     vi.useFakeTimers();
     let socket: any;
@@ -85,6 +143,62 @@ describe("Store debugger connection", () => {
       await vi.advanceTimersByTimeAsync(300);
       const messages = socket.send.mock.calls.map(([value]: [string]) => JSON.parse(value));
       expect(messages.some((message: any) => message.params?.expression?.includes("https://example.test/translation") && message.params.expression.includes("Сообщество"))).toBe(true);
+    } finally { cleanup(); SettingsContext.next(original); }
+  });
+
+  it("opens LbkModal instead of redirecting to Kuli when clicking a Store LBK badge", async () => {
+    vi.useFakeTimers();
+    let socket: any;
+    class FakeSocket {
+      static OPEN = 1;
+      readyState = 1;
+      onopen: ((event: any) => void) | null = null;
+      onclose = null;
+      onmessage: ((event: any) => void) | null = null;
+      send = vi.fn();
+      close = vi.fn();
+      constructor() { socket = this; }
+    }
+    vi.stubGlobal("WebSocket", FakeSocket);
+    mocks.call.mockImplementation(async (method: string) => {
+      if (method === "get_lbk_translations") {
+        return {
+          available: true,
+          installed_any: false,
+          translations: [{ id: "1", slug: "game", name: "Game", team: "Team", translation_progress: 100, voice_progress: null, has_voice: false, has_achievements: false, ai: null, installed: false, installed_version: null, deep_link: "lbk://games/game/Team", version: "1.0", status: "released" }],
+        };
+      }
+      return { available: false, games: {} };
+    });
+    mocks.fetchNoCors.mockImplementation(async (url: string) => {
+      if (url.includes("localhost:8080")) {
+        return { json: async () => [{ url: "https://store.steampowered.com/app/490110/", webSocketDebuggerUrl: "ws://store" }] };
+      }
+      if (url.includes("appdetails")) {
+        return { json: async () => ({ "490110": { success: true, data: { name: "The Precinct", supported_languages: "English" } } }) };
+      }
+      return { status: 200, text: async () => "<html><body><h1>The Precinct</h1><p>Спільнота</p></body></html>" };
+    });
+    let openStore: (() => void) | undefined;
+    mocks.addPatch.mockImplementation((route: string, handler: () => void) => { if (route === "/steamweb") openStore = handler; return handler; });
+    const original = SettingsContext.value;
+    SettingsContext.next({ ...original, targetLanguage: "uk", showOnStore: true, showOnThumbnails: true, enableLbkIntegration: true });
+    const cleanup = initStorePatch();
+    try {
+      openStore?.();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.onopen({ target: socket });
+      await vi.advanceTimersByTimeAsync(300);
+      const messages = socket.send.mock.calls.map(([value]: [string]) => JSON.parse(value));
+      const badgeExpr = messages.find((m: any) => m.params?.expression?.includes("ukr-store-badge"))?.params?.expression || "";
+      expect(badgeExpr).toContain("__ukrOpenLbkModal");
+      expect(badgeExpr).not.toContain("window.open(");
+
+      socket.onmessage({
+        target: socket,
+        data: JSON.stringify({ method: "Runtime.bindingCalled", params: { name: "__ukrOpenLbkModal", payload: "490110" } }),
+      });
+      expect(mocks.showModal).toHaveBeenCalledTimes(1);
     } finally { cleanup(); SettingsContext.next(original); }
   });
 

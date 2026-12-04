@@ -260,6 +260,7 @@ describe("Badge component", () => {
 
     const { rerender } = render(React.createElement(Badge, { pAppId: "620", pAppName: "Portal 2" }));
     const clickableBtn = screen.getByRole("button");
+    expect(clickableBtn.style.borderRadius).toBe("6px");
     expect(clickableBtn.parentElement).toHaveAttribute("data-flow-children", "row");
     expect(clickableBtn).toHaveAttribute("aria-label", expect.stringContaining("official"));
     expect(clickableBtn).toHaveAttribute("aria-label", expect.stringContaining("(LBK)"));

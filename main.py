@@ -480,17 +480,33 @@ class Plugin:
         """Return compact map of all Steam AppIDs in local lbk.db for fast library thumbnail badges."""
         return await asyncio.to_thread(_get_lbk_catalog_map_sync)
 
+    async def get_lbk_achievement_strings(self) -> Dict[str, Any]:
+        """Read installed LBK achievement strings without modifying launcher data."""
+        return await asyncio.to_thread(_get_lbk_achievement_strings_sync)
+
     async def install_lbk_launcher(self) -> Dict[str, Any]:
-        """Install LBK Launcher automatically via official Flatpak ref."""
-        return await asyncio.to_thread(_install_lbk_launcher_sync)
+        """Install LBK Launcher automatically via official Linux AppImage."""
+        return await asyncio.to_thread(_install_lbk_launcher_sync, False)
+
+    async def reinstall_lbk_launcher(self) -> Dict[str, Any]:
+        """Reinstall LBK Launcher AppImage in ~/Applications."""
+        return await asyncio.to_thread(_install_lbk_launcher_sync, True)
+
+    async def uninstall_lbk_flatpak(self) -> Dict[str, Any]:
+        """Uninstall LBK Launcher Flatpak while preserving local catalog data."""
+        return await asyncio.to_thread(_uninstall_lbk_flatpak_sync)
 
     async def get_lbk_launch_spec(self, slug: str = "", team: str = "") -> Dict[str, Any]:
         """Return executable + launch options for starting LBK Launcher via Steam in Gaming Mode."""
         return await asyncio.to_thread(_get_lbk_launch_spec_sync, str(slug or "").strip(), str(team or "").strip())
 
-    async def open_in_lbk(self, slug: str, team: str) -> Dict[str, Any]:
+    async def open_in_lbk(self, slug: str, team: str, shortcut_exe: str = "") -> Dict[str, Any]:
         """Open a specific translation in LBK Launcher via lbk:// deep link."""
-        return await asyncio.to_thread(_open_in_lbk_sync, str(slug or "").strip(), str(team or "").strip())
+        return await asyncio.to_thread(_open_in_lbk_sync, str(slug or "").strip(), str(team or "").strip(), str(shortcut_exe or "").strip())
+
+    async def launch_lbk_launcher(self) -> Dict[str, Any]:
+        """Open the detected launcher directly when no usable Steam shortcut exists."""
+        return await asyncio.to_thread(_open_in_lbk_sync, "", "", "", True)
 
 
 # ============================================
@@ -511,30 +527,234 @@ def _get_decky_user() -> str:
     return os.environ.get("USER", "deck")
 
 
-def _find_lbk_db(user_home: str) -> Optional[str]:
-    candidates = [
+def _has_flatpak_app(user_home: str) -> Tuple[bool, bool]:
+    """Return (user_installed, system_installed) for com.lbk.launcher Flatpak."""
+    if not shutil.which("flatpak"):
+        return (False, False)
+    user_dir = os.path.join(user_home, ".local", "share", "flatpak", "app", LBK_FLATPAK_ID)
+    system_dir = os.path.join("/var/lib/flatpak/app", LBK_FLATPAK_ID)
+    user_installed = any(os.path.isdir(p) for p in glob.glob(os.path.join(user_dir, "*", "*", "active", "files")))
+    system_installed = any(os.path.isdir(p) for p in glob.glob(os.path.join(system_dir, "*", "*", "active", "files")))
+    return (user_installed, system_installed)
+
+
+def _chown_if_root(path: str, uid: Optional[int], gid: Optional[int]) -> None:
+    if hasattr(os, "geteuid") and os.geteuid() == 0 and uid is not None and gid is not None:
+        try:
+            os.chown(path, uid, gid)
+        except OSError:
+            pass
+
+
+def _sync_flatpak_data_to_native(
+    user_home: str,
+    uid: Optional[int] = None,
+    gid: Optional[int] = None,
+    force: bool = False,
+) -> int:
+    """One-time non-destructive migration of Flatpak LBK cache/history into ~/.config/lbk-launcher."""
+    native_dir = os.path.join(user_home, ".config", "lbk-launcher")
+    marker = os.path.join(native_dir, ".decky-flatpak-synced")
+    if not force and os.path.exists(marker):
+        return 0
+
+    flatpak_dir = next(
+        (
+            os.path.join(user_home, ".var", "app", LBK_FLATPAK_ID, "config", name)
+            for name in ("lbk-launcher", "LBK Launcher")
+            if os.path.isdir(os.path.join(user_home, ".var", "app", LBK_FLATPAK_ID, "config", name))
+        ),
+        None,
+    )
+    if not flatpak_dir:
+        return 0
+
+    if uid is None or gid is None:
+        _, uid, gid = _build_user_session_env(_get_decky_user(), user_home)
+
+    os.makedirs(native_dir, exist_ok=True)
+    _chown_if_root(native_dir, uid, gid)
+
+    migrated_ids: List[str] = []
+
+    # 1. installation-cache/*.json (only copy missing entries whose gamePath still exists)
+    src_cache = os.path.join(flatpak_dir, "installation-cache")
+    dst_cache = os.path.join(native_dir, "installation-cache")
+    if os.path.isdir(src_cache):
+        os.makedirs(dst_cache, exist_ok=True)
+        _chown_if_root(dst_cache, uid, gid)
+        for entry in os.listdir(src_cache):
+            if not entry.endswith(".json"):
+                continue
+            src_file = os.path.join(src_cache, entry)
+            dst_file = os.path.join(dst_cache, entry)
+            if not os.path.isfile(src_file) or os.path.exists(dst_file):
+                continue
+            try:
+                with open(src_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                game_path = data.get("gamePath")
+                if isinstance(game_path, str) and game_path.strip() and not os.path.isdir(game_path):
+                    continue
+                tmp_file = os.path.join(dst_cache, f".{entry}.tmp")
+                shutil.copy2(src_file, tmp_file)
+                _chown_if_root(tmp_file, uid, gid)
+                os.replace(tmp_file, dst_file)
+                migrated_ids.append(str(data.get("gameId") or entry[:-5]))
+            except Exception:
+                continue
+
+    # 2. achievement-strings/*.json (missing only)
+    src_ach = os.path.join(flatpak_dir, "achievement-strings")
+    dst_ach = os.path.join(native_dir, "achievement-strings")
+    if os.path.isdir(src_ach):
+        os.makedirs(dst_ach, exist_ok=True)
+        _chown_if_root(dst_ach, uid, gid)
+        for entry in os.listdir(src_ach):
+            if not entry.endswith(".json"):
+                continue
+            src_file = os.path.join(src_ach, entry)
+            dst_file = os.path.join(dst_ach, entry)
+            if not os.path.isfile(src_file) or os.path.exists(dst_file):
+                continue
+            try:
+                tmp_file = os.path.join(dst_ach, f".{entry}.tmp")
+                shutil.copy2(src_file, tmp_file)
+                _chown_if_root(tmp_file, uid, gid)
+                os.replace(tmp_file, dst_file)
+            except Exception:
+                continue
+
+    # 3. lbk.db (only if AppImage hasn't created one yet)
+    src_db = os.path.join(flatpak_dir, "lbk.db")
+    dst_db = os.path.join(native_dir, "lbk.db")
+    if os.path.isfile(src_db) and not os.path.isfile(dst_db):
+        try:
+            tmp_db = os.path.join(native_dir, ".lbk.db.tmp")
+            shutil.copy2(src_db, tmp_db)
+            _chown_if_root(tmp_db, uid, gid)
+            os.replace(tmp_db, dst_db)
+        except Exception:
+            pass
+
+    # 4. Merge ever-installed-storage & lbk-settings in lbk-store.json
+    src_store = os.path.join(flatpak_dir, "lbk-store.json")
+    dst_store = os.path.join(native_dir, "lbk-store.json")
+    if os.path.isfile(src_store):
+        try:
+            with open(src_store, "r", encoding="utf-8") as f:
+                src_json = json.load(f)
+            if isinstance(src_json, dict):
+                dst_json: Dict[str, Any] = {}
+                if os.path.isfile(dst_store):
+                    with open(dst_store, "r", encoding="utf-8") as f:
+                        loaded = json.load(f)
+                    if isinstance(loaded, dict):
+                        dst_json = loaded
+
+                changed = False
+                if "lbk-settings" in src_json and "lbk-settings" not in dst_json:
+                    dst_json["lbk-settings"] = src_json["lbk-settings"]
+                    changed = True
+
+                src_ever_raw = src_json.get("ever-installed-storage")
+                if isinstance(src_ever_raw, str):
+                    src_ever = json.loads(src_ever_raw)
+                    src_map = src_ever.get("state", {}).get("installedAt", {})
+                    if isinstance(src_map, dict):
+                        dst_ever_raw = dst_json.get("ever-installed-storage")
+                        dst_ever = json.loads(dst_ever_raw) if isinstance(dst_ever_raw, str) else {"state": {"installedAt": {}}, "version": 0}
+                        dst_state = dst_ever.setdefault("state", {})
+                        dst_map = dst_state.setdefault("installedAt", {})
+                        if isinstance(dst_map, dict):
+                            allowed = set(migrated_ids)
+                            for k, v in src_map.items():
+                                if (not allowed or k in allowed) and k not in dst_map:
+                                    dst_map[k] = v
+                                    changed = True
+                            if changed:
+                                dst_json["ever-installed-storage"] = json.dumps(dst_ever, ensure_ascii=False)
+
+                if changed or not os.path.isfile(dst_store):
+                    for passthrough in ("__migration-v1-done", "has-launched-before"):
+                        if passthrough in src_json and passthrough not in dst_json:
+                            dst_json[passthrough] = src_json[passthrough]
+                    tmp_store = os.path.join(native_dir, ".lbk-store.json.tmp")
+                    with open(tmp_store, "w", encoding="utf-8") as f:
+                        json.dump(dst_json, f, indent="\t", ensure_ascii=False)
+                    _chown_if_root(tmp_store, uid, gid)
+                    os.replace(tmp_store, dst_store)
+        except Exception as e:
+            decky.logger.warn(f"[LBK] Failed to merge lbk-store.json from Flatpak: {e}")
+
+    try:
+        with open(marker, "w", encoding="utf-8") as f:
+            f.write(f"migrated={len(migrated_ids)}\n")
+        _chown_if_root(marker, uid, gid)
+    except OSError:
+        pass
+
+    if migrated_ids:
+        decky.logger.info(f"[LBK] Migrated {len(migrated_ids)} Flatpak installation-cache entries to {native_dir}")
+    return len(migrated_ids)
+
+
+def _find_lbk_db(user_home: str, launch_method: Optional[str] = None) -> Optional[str]:
+    if launch_method is None:
+        launch_method, _ = _find_lbk_launcher(user_home)
+
+    if launch_method in ("appimage", "binary"):
+        _sync_flatpak_data_to_native(user_home)
+
+    flatpak_candidates = [
         os.path.join(user_home, ".var", "app", LBK_FLATPAK_ID, "config", "lbk-launcher", "lbk.db"),
         os.path.join(user_home, ".var", "app", LBK_FLATPAK_ID, "config", "LBK Launcher", "lbk.db"),
+    ]
+    native_candidates = [
         os.path.join(user_home, ".config", "lbk-launcher", "lbk.db"),
         os.path.join(user_home, ".config", "LBK Launcher", "lbk.db"),
     ]
+    candidates = (
+        flatpak_candidates + native_candidates
+        if launch_method == "flatpak"
+        else native_candidates + flatpak_candidates
+    )
     for path in candidates:
         if os.path.isfile(path):
             return path
     return None
 
 
-def _find_lbk_launcher(user_home: str) -> Tuple[Optional[str], Optional[str]]:
-    """Detect how LBK Launcher can be invoked on this system."""
-    # 1. Flatpak installation (system or user)
-    flatpak_dirs = [
-        os.path.join("/var/lib/flatpak/app", LBK_FLATPAK_ID),
-        os.path.join(user_home, ".local", "share", "flatpak", "app", LBK_FLATPAK_ID),
-    ]
-    if any(os.path.isdir(d) for d in flatpak_dirs) and shutil.which("flatpak"):
-        return ("flatpak", LBK_FLATPAK_ID)
+def _get_lbk_achievement_strings_sync() -> Dict[str, Any]:
+    db_path = _find_lbk_db(_get_decky_user_home())
+    if not db_path:
+        return {"v": 1, "apps": {}}
+    directory = os.path.join(os.path.dirname(db_path), "achievement-strings")
+    apps: Dict[str, Any] = {}
+    try:
+        names = os.listdir(directory)
+    except FileNotFoundError:
+        return {"v": 1, "apps": apps}
+    for name in names[:5000]:
+        match = re.fullmatch(r"(\d{1,10})\.json", name)
+        if not match:
+            continue
+        try:
+            path = os.path.join(directory, name)
+            if os.path.getsize(path) > 2_000_000:
+                continue
+            with open(path, encoding="utf-8") as source:
+                entry = json.load(source)
+            if entry.get("format") == 1 and str(entry.get("appid")) == match.group(1) and isinstance(entry.get("strings"), dict):
+                apps[match.group(1)] = entry["strings"]
+        except (OSError, ValueError, AttributeError):
+            continue
+    return {"v": 1, "apps": apps}
 
-    # 2. AppImage in common Steam Deck / Linux locations
+
+def _find_lbk_launcher(user_home: str) -> Tuple[Optional[str], Optional[str]]:
+    """Detect how LBK Launcher can be invoked on this system (AppImage preferred for Gaming Mode)."""
+    # 1. AppImage in common Steam Deck / Linux locations
     search_dirs = [
         os.path.join(user_home, "Applications"),
         os.path.join(user_home, "Desktop"),
@@ -547,22 +767,22 @@ def _find_lbk_launcher(user_home: str) -> Tuple[Optional[str], Optional[str]]:
             continue
         for entry in sorted(glob.glob(os.path.join(base_dir, "*")), reverse=True):
             lower_name = os.path.basename(entry).lower()
-            if "lbk" in lower_name and lower_name.endswith(".appimage") and os.path.isfile(entry):
+            if "lbk" in lower_name and lower_name.endswith(".appimage") and os.path.isfile(entry) and os.access(entry, os.X_OK):
                 return ("appimage", entry)
 
-    # 3. Native binary
+    # 2. Native binary
     for bin_candidate in [
         shutil.which("lbk-launcher"),
         os.path.join(user_home, ".local", "bin", "lbk-launcher"),
         "/usr/bin/lbk-launcher",
     ]:
-        if bin_candidate and os.path.isfile(bin_candidate):
+        if bin_candidate and os.path.isfile(bin_candidate) and os.access(bin_candidate, os.X_OK):
             return ("binary", bin_candidate)
 
-    # 4. Registered desktop URL handler fallback
-    xdg_open = shutil.which("xdg-open")
-    if xdg_open:
-        return ("xdg-open", xdg_open)
+    # 3. Flatpak installation (user or system)
+    user_fp, sys_fp = _has_flatpak_app(user_home)
+    if user_fp or sys_fp:
+        return ("flatpak", LBK_FLATPAK_ID)
 
     return (None, None)
 
@@ -573,16 +793,114 @@ def _build_lbk_deep_link(slug: str, team: str) -> str:
 
 def _get_lbk_status_sync() -> Dict[str, Any]:
     user_home = _get_decky_user_home()
-    db_path = _find_lbk_db(user_home)
+    user_fp, sys_fp = _has_flatpak_app(user_home)
     method, launcher_path = _find_lbk_launcher(user_home)
+    db_path = _find_lbk_db(user_home, method)
     has_direct_launcher = method in ("flatpak", "appimage", "binary")
     return {
-        "installed": bool(db_path or has_direct_launcher),
+        "installed": has_direct_launcher,
         "db_found": bool(db_path),
         "db_path": db_path,
         "launch_method": method,
         "launcher_path": launcher_path,
+        "flatpak_installed": user_fp or sys_fp,
     }
+
+
+def _parse_vdf_installed_workshop_ids(text: str) -> set[str]:
+    """Extract installed Workshop item IDs from Steam's appworkshop_<appid>.acf content."""
+    ids: set[str] = set()
+    if not text:
+        return ids
+    match = re.search(r'"WorkshopItemsInstalled"\s*\{', text)
+    if not match:
+        return ids
+    idx = match.end()
+    depth = 1
+    in_quotes = False
+    escaped = False
+    n = len(text)
+    while idx < n and depth > 0:
+        ch = text[idx]
+        if in_quotes:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_quotes = False
+            idx += 1
+            continue
+        if ch == '"':
+            end_q = text.find('"', idx + 1)
+            if end_q == -1:
+                break
+            if depth == 1:
+                token = text[idx + 1 : end_q]
+                if token.isdigit():
+                    ids.add(token)
+            idx = end_q + 1
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        idx += 1
+    return ids
+
+
+def _get_steam_library_paths(user_home: str) -> List[str]:
+    steam_roots = [
+        os.path.join(user_home, ".local", "share", "Steam"),
+        os.path.join(user_home, ".steam", "steam"),
+        os.path.join(user_home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
+    ]
+    libs: List[str] = []
+    seen: set[str] = set()
+    for root in steam_roots:
+        if os.path.isdir(root) and root not in seen:
+            seen.add(root)
+            libs.append(root)
+        vdf = os.path.join(root, "steamapps", "libraryfolders.vdf")
+        if os.path.isfile(vdf):
+            try:
+                with open(vdf, "r", encoding="utf-8", errors="ignore") as f:
+                    for raw_path in re.findall(r'"path"\s+"([^"]+)"', f.read()):
+                        lib = raw_path.replace("\\\\", "\\")
+                        if os.path.isdir(lib) and lib not in seen:
+                            seen.add(lib)
+                            libs.append(lib)
+            except Exception:
+                pass
+    return libs
+
+
+def _read_installed_workshop_map(user_home: str, app_id: Optional[str] = None) -> Dict[str, set[str]]:
+    workshop_map: Dict[str, set[str]] = {}
+    for lib in _get_steam_library_paths(user_home):
+        w_dir = os.path.join(lib, "steamapps", "workshop")
+        if not os.path.isdir(w_dir):
+            continue
+        if app_id:
+            acf_files = [os.path.join(w_dir, f"appworkshop_{app_id}.acf")]
+        else:
+            acf_files = glob.glob(os.path.join(w_dir, "appworkshop_*.acf"))
+        for acf in acf_files:
+            if not os.path.isfile(acf):
+                continue
+            name = os.path.basename(acf)
+            m = re.match(r"appworkshop_(\d+)\.acf$", name)
+            if not m:
+                continue
+            aid = m.group(1)
+            try:
+                with open(acf, "r", encoding="utf-8", errors="ignore") as f:
+                    ids = _parse_vdf_installed_workshop_ids(f.read())
+                if ids:
+                    workshop_map.setdefault(aid, set()).update(ids)
+            except Exception:
+                continue
+    return workshop_map
 
 
 def _read_installed_cache_ids(db_path: str) -> Dict[str, Dict[str, Any]]:
@@ -618,6 +936,7 @@ def _get_lbk_translations_sync(app_id: str) -> Dict[str, Any]:
 
     steam_app_id = int(app_id)
     installed_map = _read_installed_cache_ids(db_path)
+    installed_workshop_ids = _read_installed_workshop_map(user_home, app_id).get(str(app_id), set())
 
     conn: Optional[sqlite3.Connection] = None
     try:
@@ -643,6 +962,7 @@ def _get_lbk_translations_sync(app_id: str) -> Dict[str, Any]:
             "achievements_archive_path" if "achievements_archive_path" in cols else "NULL AS achievements_archive_path",
             "ai" if "ai" in cols else "NULL AS ai",
             "downloads" if "downloads" in cols else "0 AS downloads",
+            "workshop_id" if "workshop_id" in cols else "NULL AS workshop_id",
         ]
 
         where_clauses = ["steam_app_id = ?"]
@@ -667,8 +987,10 @@ def _get_lbk_translations_sync(app_id: str) -> Dict[str, Any]:
             game_id = str(row["id"])
             slug = str(row["slug"] or game_id)
             team = str(row["team"] or "")
+            workshop_id = str(row["workshop_id"] or "").strip()
             install_record = installed_map.get(game_id)
-            is_installed = install_record is not None
+            is_workshop_installed = bool(workshop_id and workshop_id in installed_workshop_ids)
+            is_installed = (install_record is not None) or is_workshop_installed
             if is_installed:
                 installed_any = True
 
@@ -700,6 +1022,7 @@ def _get_lbk_translations_sync(app_id: str) -> Dict[str, Any]:
                 "installed": is_installed,
                 "installed_version": installed_ver,
                 "has_update": has_update,
+                "workshop_id": workshop_id or None,
                 "deep_link": _build_lbk_deep_link(slug, team),
             })
 
@@ -758,6 +1081,7 @@ def _get_lbk_catalog_map_sync() -> Dict[str, Any]:
         return {"available": False, "games": {}}
 
     installed_map = _read_installed_cache_ids(db_path)
+    workshop_map = _read_installed_workshop_map(user_home)
     conn: Optional[sqlite3.Connection] = None
     try:
         db_uri = f"file:{urllib.parse.quote(db_path, safe='/')}?mode=ro"
@@ -777,11 +1101,12 @@ def _get_lbk_catalog_map_sync() -> Dict[str, Any]:
             where_clauses.append("hide = 0")
 
         ver_col = "version" if "version" in cols else "NULL"
-        sql = f"SELECT id, steam_app_id, {ver_col} FROM games WHERE {' AND '.join(where_clauses)}"
+        ws_col = "workshop_id" if "workshop_id" in cols else "NULL"
+        sql = f"SELECT id, steam_app_id, {ver_col}, {ws_col} FROM games WHERE {' AND '.join(where_clauses)}"
         rows = cur.execute(sql).fetchall()
 
         games: Dict[str, Dict[str, Any]] = {}
-        for game_id, steam_app_id, latest_ver in rows:
+        for game_id, steam_app_id, latest_ver, workshop_id in rows:
             if steam_app_id is None:
                 continue
             key = str(steam_app_id)
@@ -792,11 +1117,13 @@ def _get_lbk_catalog_map_sync() -> Dict[str, Any]:
             entry["count"] += 1
 
             install_record = installed_map.get(str(game_id))
-            if install_record is not None:
+            ws_id = str(workshop_id or "").strip()
+            if install_record is not None or (ws_id and ws_id in workshop_map.get(key, set())):
                 entry["installed"] = True
-                installed_ver = install_record.get("version")
-                if latest_ver and installed_ver and str(latest_ver).strip() != str(installed_ver).strip():
-                    entry["has_update"] = True
+                if install_record is not None:
+                    installed_ver = install_record.get("version")
+                    if latest_ver and installed_ver and str(latest_ver).strip() != str(installed_ver).strip():
+                        entry["has_update"] = True
 
         return {"available": True, "games": games}
     except Exception as e:
@@ -835,6 +1162,7 @@ def _install_lbk_appimage_sync(
     user_home: str,
     uid: Optional[int],
     gid: Optional[int],
+    overwrite: bool = False,
 ) -> Dict[str, Any]:
     """Download official universal Linux AppImage for LBK Launcher into ~/Applications."""
     apps_dir = os.path.join(user_home, "Applications")
@@ -842,6 +1170,15 @@ def _install_lbk_appimage_sync(
     url, filename = _resolve_lbk_appimage_url()
     target_path = os.path.join(apps_dir, filename)
     tmp_path = os.path.join(apps_dir, f".{filename}.tmp")
+    if not overwrite and os.path.isfile(target_path) and os.path.getsize(target_path) > 0:
+        try:
+            os.chmod(target_path, 0o755)
+            _chown_if_root(target_path, uid, gid)
+        except OSError:
+            pass
+        migrated = _sync_flatpak_data_to_native(user_home, uid, gid)
+        status = _get_lbk_status_sync()
+        return {"success": True, "method": "appimage", "path": target_path, "migrated_count": migrated, "status": status}
 
     try:
         os.makedirs(apps_dir, exist_ok=True)
@@ -871,10 +1208,11 @@ def _install_lbk_appimage_sync(
             except OSError:
                 pass
         os.replace(tmp_path, target_path)
+        migrated = _sync_flatpak_data_to_native(user_home, uid, gid)
 
         status = _get_lbk_status_sync()
-        decky.logger.info(f"[LBK] AppImage install complete: {target_path}, status={status}")
-        return {"success": True, "method": "appimage", "path": target_path, "status": status}
+        decky.logger.info(f"[LBK] AppImage install complete: {target_path}, migrated={migrated}, status={status}")
+        return {"success": True, "method": "appimage", "path": target_path, "migrated_count": migrated, "status": status}
     except Exception as e:
         try:
             if os.path.exists(tmp_path):
@@ -885,53 +1223,72 @@ def _install_lbk_appimage_sync(
         return {"success": False, "error": str(e)}
 
 
-def _install_lbk_launcher_sync() -> Dict[str, Any]:
+def _install_lbk_launcher_sync(force_reinstall: bool = False) -> Dict[str, Any]:
+    user_home = _get_decky_user_home()
+    user = _get_decky_user()
+    _, uid, gid = _build_user_session_env(user, user_home)
+    return _install_lbk_appimage_sync(user_home, uid, gid, overwrite=force_reinstall)
+
+
+def _uninstall_lbk_flatpak_sync() -> Dict[str, Any]:
     user_home = _get_decky_user_home()
     user = _get_decky_user()
     env, uid, gid = _build_user_session_env(user, user_home)
-
     flatpak_bin = shutil.which("flatpak")
-    flatpak_error: Optional[str] = None
+    user_fp, sys_fp = _has_flatpak_app(user_home)
 
-    if flatpak_bin:
-        # Reuse SteamOS system runtimes when running as root (Decky plugin_loader), otherwise --user
-        is_root = hasattr(os, "geteuid") and os.geteuid() == 0
-        scope_flag = "--system" if is_root else "--user"
-        cmd = [flatpak_bin, "install", scope_flag, "--noninteractive", "-y", LBK_FLATPAKREF_URL]
+    if not flatpak_bin or not (user_fp or sys_fp):
+        return {
+            "success": False,
+            "error": "LBK Flatpak is not installed",
+            "status": _get_lbk_status_sync(),
+        }
 
+    is_root = hasattr(os, "geteuid") and os.geteuid() == 0
+    errors: List[str] = []
+
+    def run_flatpak(args: List[str], as_user: bool) -> subprocess.CompletedProcess:
+        kwargs: Dict[str, Any] = {
+            "capture_output": True,
+            "text": True,
+            "timeout": 120,
+            "env": env,
+        }
+        if as_user and is_root and uid is not None and uid != 0:
+            kwargs["user"] = uid
+            if gid is not None:
+                kwargs["group"] = gid
+        return subprocess.run([flatpak_bin, *args], **kwargs)
+
+    # Stop running Flatpak instance best-effort before uninstalling
+    try:
+        if user_fp:
+            run_flatpak(["kill", LBK_FLATPAK_ID], as_user=True)
+        if sys_fp:
+            run_flatpak(["kill", LBK_FLATPAK_ID], as_user=False)
+    except Exception:
+        pass
+
+    for scope_flag, as_user, present in (("--user", True, user_fp), ("--system", False, sys_fp)):
+        if not present:
+            continue
         try:
-            decky.logger.info(f"[LBK] Installing LBK Launcher via Flatpak: {' '.join(cmd)}")
-            run_kwargs: Dict[str, Any] = {
-                "capture_output": True,
-                "text": True,
-                "timeout": 300,
-            }
-            if not is_root:
-                run_kwargs["env"] = env
-
-            proc = subprocess.run(cmd, **run_kwargs)
-            if proc.returncode == 0:
-                status = _get_lbk_status_sync()
-                decky.logger.info(f"[LBK] Flatpak install complete, status={status}")
-                return {"success": True, "method": "flatpak", "status": status}
-
-            flatpak_error = (proc.stderr or proc.stdout or f"Exit code {proc.returncode}").strip()[-300:]
-            decky.logger.warn(f"[LBK] Flatpak install failed, falling back to Linux AppImage: {flatpak_error}")
-        except subprocess.TimeoutExpired:
-            flatpak_error = "Flatpak installation timed out"
-            decky.logger.warn(f"[LBK] {flatpak_error}, falling back to Linux AppImage")
+            decky.logger.info(f"[LBK] Uninstalling LBK Flatpak ({scope_flag}): {LBK_FLATPAK_ID}")
+            proc = run_flatpak(["uninstall", scope_flag, "--noninteractive", "-y", LBK_FLATPAK_ID], as_user=as_user)
+            if proc.returncode != 0:
+                msg = (proc.stderr or proc.stdout or f"Exit code {proc.returncode}").strip()[-300:]
+                errors.append(msg)
         except Exception as e:
-            flatpak_error = str(e)
-            decky.logger.warn(f"[LBK] Flatpak install exception ({e}), falling back to Linux AppImage")
-    else:
-        decky.logger.info("[LBK] Flatpak not found; installing universal Linux AppImage instead")
+            errors.append(str(e))
 
-    appimage_res = _install_lbk_appimage_sync(user_home, uid, gid)
-    if appimage_res.get("success"):
-        return appimage_res
+    status = _get_lbk_status_sync()
+    if errors or status.get("flatpak_installed"):
+        err = " | ".join(errors) if errors else "LBK Flatpak still detected after uninstall"
+        decky.logger.warn(f"[LBK] Flatpak uninstall failed: {err}")
+        return {"success": False, "error": err, "status": status}
 
-    err_parts = [p for p in (flatpak_error, appimage_res.get("error")) if p]
-    return {"success": False, "error": " | ".join(err_parts) or "LBK Launcher installation failed"}
+    decky.logger.info(f"[LBK] Flatpak uninstall complete, status={status}")
+    return {"success": True, "status": status}
 
 
 def _get_lbk_launch_spec_sync(slug: str = "", team: str = "") -> Dict[str, Any]:
@@ -945,22 +1302,26 @@ def _get_lbk_launch_spec_sync(slug: str = "", team: str = "") -> Dict[str, Any]:
 
     if method == "flatpak":
         flatpak_bin = shutil.which("flatpak") or "/usr/bin/flatpak"
-        args = f'run {launcher_path} "{deep_link}"' if has_target else f"run {launcher_path}"
+        base_args = f"run {launcher_path}"
+        args = f'{base_args} "{deep_link}"' if has_target else base_args
         return {
             "success": True,
             "method": "flatpak",
             "bin": flatpak_bin,
             "args": args,
+            "base_args": base_args,
             "workdir": user_home,
             "deep_link": deep_link,
         }
 
     if method in ("appimage", "binary"):
+        base_args = "--no-sandbox --disable-gpu-sandbox"
         return {
             "success": True,
             "method": method,
             "bin": launcher_path,
-            "args": f'"{deep_link}"' if has_target else "",
+            "args": f'{base_args} "{deep_link}"' if has_target else base_args,
+            "base_args": base_args,
             "workdir": os.path.dirname(launcher_path) or user_home,
             "deep_link": deep_link,
         }
@@ -973,26 +1334,37 @@ def _get_lbk_launch_spec_sync(slug: str = "", team: str = "") -> Dict[str, Any]:
     }
 
 
-def _open_in_lbk_sync(slug: str, team: str) -> Dict[str, Any]:
+def _open_in_lbk_sync(slug: str, team: str, shortcut_exe: str = "", allow_empty: bool = False) -> Dict[str, Any]:
     if not slug or not team:
-        return {"success": False, "error": "Missing slug or team"}
+        if not (allow_empty and not slug and not team):
+            return {"success": False, "error": "Missing slug or team"}
 
     user_home = _get_decky_user_home()
     user = _get_decky_user()
-    deep_link = _build_lbk_deep_link(slug, team)
+    deep_link = _build_lbk_deep_link(slug, team) if slug and team else ""
     method, launcher_path = _find_lbk_launcher(user_home)
+
+    if shortcut_exe:
+        flatpak = shutil.which("flatpak") or "/usr/bin/flatpak"
+        if os.path.realpath(shortcut_exe) == os.path.realpath(flatpak):
+            method, launcher_path = "flatpak", LBK_FLATPAK_ID
+        else:
+            candidate = os.path.realpath(shortcut_exe)
+            home = os.path.realpath(user_home)
+            if (os.path.commonpath([candidate, home]) != home or not os.path.isfile(candidate)
+                    or not os.access(candidate, os.X_OK) or "lbk" not in os.path.basename(candidate).lower()):
+                return {"success": False, "error": "Invalid LBK shortcut executable"}
+            method, launcher_path = "appimage", candidate
 
     if not method or not launcher_path:
         return {"success": False, "error": "LBK Launcher not found", "deep_link": deep_link}
 
     if method == "flatpak":
-        cmd = ["flatpak", "run", launcher_path, deep_link]
-    elif method == "appimage":
-        cmd = [launcher_path, deep_link]
-    elif method == "binary":
-        cmd = [launcher_path, deep_link]
+        cmd = ["flatpak", "run", launcher_path] + ([deep_link] if deep_link else [])
+    elif method in ("appimage", "binary"):
+        cmd = [launcher_path, "--no-sandbox", "--disable-gpu-sandbox"] + ([deep_link] if deep_link else [])
     else:
-        cmd = [launcher_path, deep_link]
+        cmd = [launcher_path] + ([deep_link] if deep_link else [])
 
     try:
         env, uid, gid = _build_user_session_env(user, user_home)

@@ -378,11 +378,7 @@ export const TROPHY_LANGUAGE: LanguageConfig = {
     steamBit: 8,
     flag: "🇺🇦",
     nativeName: "Трофейный",
-    englishName: "Trophy (Russian)",
-    communityLinks: [
-        { label: "Rusify", url: "https://rusifikatory.online/", kind: "portal" },
-        { label: "Локалыч", url: "https://lokalych.ru/", kind: "portal" },
-    ],
+    englishName: "Trophy Language",
     storeMatch: includesToken("russian"),
     badgeLabels: { official: "Официальный", none: "Отсутствует" },
 };

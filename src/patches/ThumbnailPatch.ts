@@ -489,6 +489,7 @@ async function refreshCatalogAndScan(): Promise<void> {
         }
     } else {
         catalogMap = {};
+        catalogLoaded = false;
     }
     scanCapsules();
 }
@@ -568,13 +569,24 @@ export function initThumbnailPatch(): () => void {
         return tree;
     });
 
+    let lastLbkEnabled = SettingsContext.value.enableLbkIntegration !== false;
     const settingsSub = SettingsContext.subscribe((settings) => {
+        const nowLbkEnabled = settings.enableLbkIntegration !== false;
+        const lbkReenabled = nowLbkEnabled && !lastLbkEnabled;
+        lastLbkEnabled = nowLbkEnabled;
+        if (!nowLbkEnabled) {
+            catalogMap = {};
+            catalogLoaded = false;
+        }
         if (!settings.showOnThumbnails) {
             stopObserving();
             cleanupAllThumbBadges();
         } else {
             cleanupAllThumbBadges();
             startObserving();
+            if (lbkReenabled) {
+                void refreshCatalogAndScan();
+            }
         }
     });
 

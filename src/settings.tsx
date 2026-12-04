@@ -25,6 +25,8 @@ import {
     getCachedLbkStatus,
     getLbkStatus,
     installLbkLauncher,
+    reinstallLbkLauncherAndShortcut,
+    uninstallLbkFlatpak,
     launchLbkLauncher,
     triggerLbkRefresh,
     LbkStatus,
@@ -97,6 +99,8 @@ export const Settings: FC = () => {
     }));
     const [lbkStatus, setLbkStatus] = useState<LbkStatus | null>(() => getCachedLbkStatus());
     const [installingLbk, setInstallingLbk] = useState(false);
+    const [reinstallingLbk, setReinstallingLbk] = useState(false);
+    const [uninstallingFlatpak, setUninstallingFlatpak] = useState(false);
     const [lbkInstallMsg, setLbkInstallMsg] = useState<{ text: string; isError: boolean } | null>(null);
     const { updateAvailable } = usePluginUpdate(true);
 
@@ -359,6 +363,41 @@ export const Settings: FC = () => {
         }
     };
 
+    const handleReinstallLbk = async () => {
+        setReinstallingLbk(true);
+        setLbkInstallMsg(null);
+        const res = await reinstallLbkLauncherAndShortcut();
+        setReinstallingLbk(false);
+        if (res.success) {
+            if (res.status) setLbkStatus(res.status);
+            else getLbkStatus().then(setLbkStatus);
+            setLbkInstallMsg({ text: t("lbk_reinstall_launcher_success", lang), isError: false });
+        } else {
+            setLbkInstallMsg({
+                text: `${t("lbk_reinstall_launcher_failed", lang)}${res.error ? `: ${res.error}` : ""}`,
+                isError: true,
+            });
+        }
+    };
+
+    const handleUninstallFlatpak = async () => {
+        setUninstallingFlatpak(true);
+        setLbkInstallMsg(null);
+        const res = await uninstallLbkFlatpak();
+        setUninstallingFlatpak(false);
+        if (res.success) {
+            if (res.status) setLbkStatus(res.status);
+            else getLbkStatus().then(setLbkStatus);
+            setLbkInstallMsg({ text: t("lbk_uninstall_flatpak_success", lang), isError: false });
+        } else {
+            if (res.status) setLbkStatus(res.status);
+            setLbkInstallMsg({
+                text: `${t("lbk_uninstall_flatpak_failed", lang)}${res.error ? `: ${res.error}` : ""}`,
+                isError: true,
+            });
+        }
+    };
+
     const handleLaunchLbk = async () => {
         setLbkInstallMsg(null);
         const res = await launchLbkLauncher();
@@ -484,7 +523,7 @@ export const Settings: FC = () => {
                                 onKeyDown={handleTabKeyDown}
                                 onClick={() => selectTab("general", false)}
                             >
-                                {`⚙️ ${t("tab_general", lang)}`}
+                                {t("tab_general", lang)}
                             </AccessibleDialogButton>
                             <AccessibleDialogButton
                                 navRef={(node) => {
@@ -500,7 +539,7 @@ export const Settings: FC = () => {
                                 onKeyDown={handleTabKeyDown}
                                 onClick={() => selectTab("layout", false)}
                             >
-                                {`📍 ${t("tab_layout", lang)}`}
+                                {t("tab_layout", lang)}
                             </AccessibleDialogButton>
                             <AccessibleDialogButton
                                 navRef={(node) => {
@@ -516,7 +555,7 @@ export const Settings: FC = () => {
                                 onKeyDown={handleTabKeyDown}
                                 onClick={() => selectTab("info", false)}
                             >
-                                {`🔗 ${t("tab_info", lang)}`}
+                                {t("tab_info", lang)}
                                 {updateAvailable && (
                                     <span
                                         data-testid="info-tab-update-dot"
@@ -529,7 +568,6 @@ export const Settings: FC = () => {
                                             height: "7px",
                                             borderRadius: "50%",
                                             background: "#facc15",
-                                            boxShadow: "0 0 6px rgba(250, 204, 21, 0.9)",
                                         }}
                                     />
                                 )}
@@ -603,19 +641,29 @@ export const Settings: FC = () => {
                                     label={t("lbk_integration", lang)}
                                     description={
                                         lbkStatus
-                                            ? lbkStatus.db_found
-                                                ? `✅ ${t("lbk_status_found", lang)}${lbkStatus.launch_method ? ` (${lbkStatus.launch_method})` : ""}`
-                                                : `⚠️ ${t("lbk_status_not_found", lang)}`
+                                            ? lbkStatus.installed
+                                                ? `${t("lbk_status_found", lang)}${lbkStatus.launch_method ? ` (${lbkStatus.launch_method})` : ""}`
+                                                : t(lbkStatus.db_found ? "lbk_launcher_missing_data_saved" : "lbk_launcher_missing", lang)
                                             : undefined
                                     }
                                     checked={settings.enableLbkIntegration !== false}
-                                    onChange={setEnableLbkIntegration}
+                                    onChange={(enabled) => {
+                                        setEnableLbkIntegration(enabled);
+                                        if (enabled) {
+                                            triggerLbkRefresh();
+                                            void getLbkStatus().then(setLbkStatus);
+                                        }
+                                    }}
                                 />
                             </PanelSectionRow>
 
                             {lbkStatus && !lbkStatus.installed && (
                                 <PanelSectionRow>
-                                    <ButtonItem layout="below" disabled={installingLbk} onClick={handleInstallLbk}>
+                                    <ButtonItem
+                                        layout="below"
+                                        disabled={installingLbk || reinstallingLbk || uninstallingFlatpak}
+                                        onClick={handleInstallLbk}
+                                    >
                                         {installingLbk ? t("lbk_installing_launcher", lang) : t("lbk_install_launcher", lang)}
                                     </ButtonItem>
                                 </PanelSectionRow>
@@ -624,16 +672,45 @@ export const Settings: FC = () => {
                             {lbkStatus && lbkStatus.installed && (
                                 <>
                                     <PanelSectionRow>
-                                        <ButtonItem layout="below" onClick={handleLaunchLbk}>
+                                        <ButtonItem
+                                            layout="below"
+                                            disabled={installingLbk || reinstallingLbk || uninstallingFlatpak}
+                                            onClick={handleLaunchLbk}
+                                        >
                                             {t("lbk_open_launcher", lang)}
                                         </ButtonItem>
                                     </PanelSectionRow>
                                     <PanelSectionRow>
-                                        <ButtonItem layout="below" onClick={handleRefreshLbk}>
+                                        <ButtonItem
+                                            layout="below"
+                                            disabled={installingLbk || reinstallingLbk || uninstallingFlatpak}
+                                            onClick={handleReinstallLbk}
+                                        >
+                                            {reinstallingLbk ? t("lbk_reinstalling_launcher", lang) : t("lbk_reinstall_launcher", lang)}
+                                        </ButtonItem>
+                                    </PanelSectionRow>
+                                    <PanelSectionRow>
+                                        <ButtonItem
+                                            layout="below"
+                                            disabled={installingLbk || reinstallingLbk || uninstallingFlatpak}
+                                            onClick={handleRefreshLbk}
+                                        >
                                             {t("lbk_refresh_catalog", lang)}
                                         </ButtonItem>
                                     </PanelSectionRow>
                                 </>
+                            )}
+
+                            {lbkStatus && lbkStatus.flatpak_installed && (
+                                <PanelSectionRow>
+                                    <ButtonItem
+                                        layout="below"
+                                        disabled={installingLbk || reinstallingLbk || uninstallingFlatpak}
+                                        onClick={handleUninstallFlatpak}
+                                    >
+                                        {uninstallingFlatpak ? t("lbk_uninstalling_flatpak", lang) : t("lbk_uninstall_flatpak", lang)}
+                                    </ButtonItem>
+                                </PanelSectionRow>
                             )}
 
                             {lbkInstallMsg && (
@@ -662,7 +739,7 @@ export const Settings: FC = () => {
             {/* Tab 2: Layout & Positioning */}
             {activeTab === "layout" && (
                 <div role="tabpanel" id="settings-tabpanel-layout" aria-labelledby="settings-tab-layout">
-                    <PanelSection title={`📍 ${t("tab_layout", lang)}`}>
+                    <PanelSection title={t("tab_layout", lang)}>
                     <PanelSectionRow>
                         <DropdownItem
                             label={t("badge_position", lang)}

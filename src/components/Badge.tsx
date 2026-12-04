@@ -183,6 +183,7 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
             showModal(
                 <LbkModal
                     gameName={appName}
+                    appId={appId}
                     translations={lbkData.translations}
                     kuliUrl={kuliUrl}
                     lang={lang}
@@ -208,7 +209,7 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
         color: effectiveStatus === "COMMUNITY" ? "#000" : "#fff",
         border: "none",
         outline: "none",
-        borderRadius: "8px",
+        borderRadius: "6px",
         fontWeight: "bold",
         fontSize: "14px",
         lineHeight: "1.2",

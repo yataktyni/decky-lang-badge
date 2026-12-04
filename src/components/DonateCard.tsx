@@ -51,7 +51,7 @@ export const DonateCard: FC<DonateCardProps> = ({ lang, openUrl }) => {
     };
 
     return (
-        <PanelSection title={`❤️ ${t("support_title", lang)}`}>
+        <PanelSection title={t("support_title", lang)}>
             <style>{`
                 .dlb-focus-btn.gpfocus,
                 .dlb-focus-btn:focus-visible {
@@ -85,7 +85,6 @@ export const DonateCard: FC<DonateCardProps> = ({ lang, openUrl }) => {
                                 ...compactBtnBase,
                                 flex: 1,
                                 background: "#FF5E5B",
-                                boxShadow: "0 3px 10px rgba(255, 94, 91, 0.28)",
                             }}
                         >
                             <svg height="14" width="14" viewBox="0 0 24 24" fill="#fff" aria-hidden="true">
@@ -121,7 +120,6 @@ export const DonateCard: FC<DonateCardProps> = ({ lang, openUrl }) => {
                                 ...compactBtnBase,
                                 flex: 1,
                                 background: "#26A17B",
-                                boxShadow: "0 3px 10px rgba(38, 161, 123, 0.28)",
                             }}
                         >
                             <FaBitcoin size={14} aria-hidden="true" />
@@ -155,8 +153,8 @@ export const DonateCard: FC<DonateCardProps> = ({ lang, openUrl }) => {
                                 gap: "6px",
                                 padding: "10px",
                                 background: "#fff",
-                                borderRadius: "8px",
-                                marginTop: "2px",
+                                borderRadius: "6px",
+                                marginTop: "4px",
                             }}
                         >
                             <img

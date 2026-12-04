@@ -25,6 +25,8 @@ vi.mock("../src/hooks/useLbkTranslations", () => ({
   getCachedLbkStatus: vi.fn(() => null),
   getLbkStatus: vi.fn(() => new Promise(() => {})),
   installLbkLauncher: vi.fn().mockResolvedValue({ success: true }),
+  reinstallLbkLauncherAndShortcut: vi.fn().mockResolvedValue({ success: true }),
+  uninstallLbkFlatpak: vi.fn().mockResolvedValue({ success: true }),
   launchLbkLauncher: vi.fn().mockResolvedValue({ success: true }),
   triggerLbkRefresh: vi.fn(),
 }));
@@ -130,6 +132,12 @@ vi.mock("@decky/ui", () => ({
 }));
 
 import { Settings } from "../src/settings";
+import {
+  getLbkStatus,
+  installLbkLauncher,
+  reinstallLbkLauncherAndShortcut,
+  uninstallLbkFlatpak,
+} from "../src/hooks/useLbkTranslations";
 
 const makeSettingsState = (overrides: Record<string, any> = {}, loading = false) => ({
   settings: {
@@ -165,6 +173,35 @@ describe("Settings component", () => {
     localStorage.clear();
     useSettingsMock.mockReset();
     usePluginUpdateMock.mockReturnValue({ versionInfo: null, updateAvailable: false, refresh: vi.fn() });
+  });
+
+  it("offers installation when the catalog remains but the launcher is missing", async () => {
+    useSettingsMock.mockReturnValue(makeSettingsState({ targetLanguage: 'uk' }));
+    vi.mocked(getLbkStatus).mockResolvedValueOnce({ installed: false, db_found: true, db_path: '/saved/lbk.db', launch_method: null, launcher_path: null, flatpak_installed: false });
+    render(React.createElement(Settings));
+    const button = await screen.findByRole('button', { name: 'lbk_install_launcher' });
+    expect(screen.queryByRole('button', { name: 'lbk_open_launcher' })).not.toBeInTheDocument();
+    fireEvent.click(button);
+    await waitFor(() => expect(installLbkLauncher).toHaveBeenCalled());
+  });
+
+  it("shows reinstall and uninstall flatpak buttons when LBK and Flatpak are present", async () => {
+    useSettingsMock.mockReturnValue(makeSettingsState({ targetLanguage: 'uk' }));
+    vi.mocked(getLbkStatus).mockResolvedValueOnce({
+      installed: true,
+      db_found: true,
+      db_path: '/home/deck/.config/lbk-launcher/lbk.db',
+      launch_method: 'appimage',
+      launcher_path: '/home/deck/Applications/LBK-Launcher-linux.AppImage',
+      flatpak_installed: true,
+    });
+    render(React.createElement(Settings));
+    const reinstallBtn = await screen.findByRole('button', { name: 'lbk_reinstall_launcher' });
+    const uninstallBtn = await screen.findByRole('button', { name: 'lbk_uninstall_flatpak' });
+    fireEvent.click(reinstallBtn);
+    await waitFor(() => expect(reinstallLbkLauncherAndShortcut).toHaveBeenCalled());
+    fireEvent.click(uninstallBtn);
+    await waitFor(() => expect(uninstallLbkFlatpak).toHaveBeenCalled());
   });
 
   it("unlocks the trophy language after a successful code activation", async () => {

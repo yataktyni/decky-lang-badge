@@ -14,6 +14,7 @@ import { openInSteamBrowser } from "../utils";
 
 export interface LbkModalProps {
     gameName: string;
+    appId?: string;
     translations: LbkTranslation[];
     kuliUrl?: string | null;
     lang: string;
@@ -22,6 +23,7 @@ export interface LbkModalProps {
 
 export const LbkModal: FC<LbkModalProps> = ({
     gameName,
+    appId,
     translations,
     kuliUrl,
     lang,
@@ -34,7 +36,7 @@ export const LbkModal: FC<LbkModalProps> = ({
         setLaunchingId(tr.id);
         setFeedback(null);
 
-        const res = await openInLbk(tr.slug, tr.team);
+        const res = await openInLbk(tr.slug, tr.team, appId);
         setLaunchingId(null);
 
         if (res.success) {
