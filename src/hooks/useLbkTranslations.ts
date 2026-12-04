@@ -135,7 +135,7 @@ export async function reinstallLbkLauncherAndShortcut(): Promise<InstallLbkLaunc
         const res = await call<[], InstallLbkLauncherResult>("reinstall_lbk_launcher");
         if (res?.success) {
             await removeLinuxLbkShortcuts("all-linux");
-            await ensureShortcutFromBackend();
+            await ensureShortcutFromBackend(true);
             triggerLbkRefresh();
         }
         return res ?? { success: false, error: "Empty response" };
@@ -335,7 +335,9 @@ function isFlatpakShortcut(exe: string, args: string): boolean {
 
 function isLinuxLbkShortcut(exe: string, args: string): boolean {
     if (!exe.startsWith("/")) return false;
-    return isFlatpakShortcut(exe, args) || (/lbk/i.test(exe) && !exe.startsWith("/app/"));
+    if (isFlatpakShortcut(exe, args)) return true;
+    if (/droiddeck-(?:appimage|game-gpu)/i.test(exe) && /lbk/i.test(args)) return true;
+    return /lbk/i.test(exe) && !exe.startsWith("/app/");
 }
 
 function isShortcutCompatibleWithSpec(details: ShortcutDetails, spec: LbkLaunchSpec): boolean {
@@ -345,6 +347,13 @@ function isShortcutCompatibleWithSpec(details: ShortcutDetails, spec: LbkLaunchS
 
     if (spec.method === "flatpak") {
         return isFlatpakShortcut(exe, args);
+    }
+
+    if (spec.method === "droiddeck-dir" || spec.method === "droiddeck-appimage") {
+        if (!spec.bin || exe !== spec.bin) return false;
+        const cleanArgs = stripLbkDeepLinks(args);
+        const cleanExpected = stripLbkDeepLinks(spec.base_args || "");
+        return !cleanExpected || cleanArgs === cleanExpected;
     }
 
     if (spec.method === "appimage" || spec.method === "binary") {
@@ -470,26 +479,40 @@ async function createPermanentLbkShortcut(spec: LbkLaunchSpec): Promise<Resolved
     }
 }
 
-async function ensureLbkSteamShortcut(spec: LbkLaunchSpec): Promise<ResolvedShortcut | null> {
-    for (const existing of getLbkShortcutCandidates()) {
-        const details = await getShortcutDetails(existing.appid!);
-        if (!details) continue;
-        if (isShortcutCompatibleWithSpec(details, spec)) {
-            return {
-                appId: existing.appid!,
-                gameId: (existing.m_gameid || existing.gameid)!,
-                details,
-            };
+async function ensureLbkSteamShortcut(
+    spec: LbkLaunchSpec,
+    skipStaleCleanup = false
+): Promise<ResolvedShortcut | null> {
+    if (!skipStaleCleanup) {
+        let hasStaleLinux = false;
+        for (const existing of getLbkShortcutCandidates()) {
+            const details = await getShortcutDetails(existing.appid!);
+            if (!details) continue;
+            if (isShortcutCompatibleWithSpec(details, spec)) {
+                return {
+                    appId: existing.appid!,
+                    gameId: (existing.m_gameid || existing.gameid)!,
+                    details,
+                };
+            }
+            const exe = stripOuterQuotes(details.strShortcutExe || "");
+            const args = details.strShortcutLaunchOptions || "";
+            if (isLinuxLbkShortcut(exe, args)) {
+                hasStaleLinux = true;
+            }
+        }
+        if (hasStaleLinux) {
+            await removeLinuxLbkShortcuts("all-linux");
         }
     }
     return createPermanentLbkShortcut(spec);
 }
 
-async function ensureShortcutFromBackend(): Promise<void> {
+async function ensureShortcutFromBackend(skipStaleCleanup = false): Promise<void> {
     try {
         const spec = await call<[string, string], LbkLaunchSpec>("get_lbk_launch_spec", "", "");
         if (spec?.success) {
-            await ensureLbkSteamShortcut(spec);
+            await ensureLbkSteamShortcut(spec, skipStaleCleanup);
         }
     } catch (e) {
         log.warn("Could not ensure LBK Steam shortcut after install:", e);

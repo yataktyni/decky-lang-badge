@@ -379,3 +379,62 @@ it("preserves SteamClient.Apps as receiver when calling GetDownloadedWorkshopIte
   expect(receivedThis).toBe(appsObj);
   expect(result.current.data.translations[0].installed).toBe(true);
 });
+
+it("replaces incompatible raw AppImage shortcut with DroidDeck wrapper shortcut", async () => {
+  const run = vi.fn();
+  const remove = vi.fn();
+  const exe = vi.fn();
+  const dir = vi.fn();
+  const name = vi.fn();
+  const opts = vi.fn();
+  const add = vi.fn().mockResolvedValue(3888888888);
+  const overview = { display_name: "temp", m_gameid: "droiddeck-game-id" };
+
+  vi.stubGlobal("SteamClient", {
+    Apps: {
+      RunGame: run,
+      AddShortcut: add,
+      RemoveShortcut: remove,
+      SetShortcutExe: exe,
+      SetShortcutStartDir: dir,
+      SetShortcutName: (id: number, val: string) => {
+        name(id, val);
+        overview.display_name = val;
+      },
+      SetShortcutLaunchOptions: opts,
+      RegisterForAppDetails: (_id: number, cb: (value: object) => void) => {
+        queueMicrotask(() =>
+          cb({
+            strShortcutExe: "/root/Downloads/LBK-Launcher-linux.AppImage",
+            strShortcutLaunchOptions: "",
+          })
+        );
+        return { unregister: vi.fn() };
+      },
+    },
+  });
+  vi.stubGlobal("appStore", {
+    allApps: [
+      { appid: 3776473331, display_name: "LBK Launcher", m_gameid: "broken-linux" },
+    ],
+    GetAppOverviewByAppID: (id: number) => (id === 3888888888 ? overview : undefined),
+  });
+  callMock.mockResolvedValue({
+    success: true,
+    method: "droiddeck-dir",
+    bin: "/usr/local/bin/droiddeck-appimage-run",
+    base_args: "/opt/appimages/user/lbk-launcher-linux-2 --no-sandbox --disable-gpu-sandbox",
+    workdir: "/opt/appimages/user/lbk-launcher-linux-2",
+    deep_link: "lbk://games/hollow-knight/team",
+  });
+
+  const result = await openInLbk("hollow-knight", "team");
+  expect(result.success).toBe(true);
+  expect(remove).toHaveBeenCalledWith(3776473331);
+  expect(exe).toHaveBeenCalledWith(3888888888, "/usr/local/bin/droiddeck-appimage-run");
+  expect(opts).toHaveBeenCalledWith(
+    3888888888,
+    '/opt/appimages/user/lbk-launcher-linux-2 --no-sandbox --disable-gpu-sandbox "lbk://games/hollow-knight/team"'
+  );
+  expect(run).toHaveBeenCalledWith("droiddeck-game-id", "", -1, 100);
+});

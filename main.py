@@ -5,10 +5,12 @@ import glob
 import json
 import os
 import pwd
+import shlex
 import shutil
 import sqlite3
 import ssl
 import subprocess
+import sys
 import urllib.parse
 import urllib.request
 import urllib.error
@@ -55,6 +57,11 @@ LBK_FLATPAK_ID = "com.lbk.launcher"
 LBK_FLATPAKREF_URL = "https://flatpak.lbklauncher.com/com.lbk.launcher.flatpakref"
 LBK_APPIMAGE_RELEASES_API = "https://api.github.com/repos/Vadko/lbk-launcher/releases/latest"
 LBK_APPIMAGE_FALLBACK_URL = "https://github.com/Vadko/lbk-launcher/releases/latest/download/LBK-Launcher-linux.AppImage"
+DROIDDECK_APPIMAGE_DIR = "/opt/appimages/user"
+DROIDDECK_APPIMAGE_RUN = "/usr/local/bin/droiddeck-appimage-run"
+DROIDDECK_APPIMAGE_EXEC = "/usr/local/bin/droiddeck-appimage-exec"
+DROIDDECK_GAME_GPU = "/usr/local/bin/droiddeck-game-gpu"
+DROIDDECK_FEX = "/usr/local/bin/droiddeck-fex"
 
 HTTP_TIMEOUT = 10
 HTTP_USER_AGENT = "decky-lang-badge/2.1"
@@ -703,7 +710,7 @@ def _find_lbk_db(user_home: str, launch_method: Optional[str] = None) -> Optiona
     if launch_method is None:
         launch_method, _ = _find_lbk_launcher(user_home)
 
-    if launch_method in ("appimage", "binary"):
+    if launch_method in ("appimage", "binary", "droiddeck-dir", "droiddeck-appimage"):
         _sync_flatpak_data_to_native(user_home)
 
     flatpak_candidates = [
@@ -752,11 +759,91 @@ def _get_lbk_achievement_strings_sync() -> Dict[str, Any]:
     return {"v": 1, "apps": apps}
 
 
+def _is_droiddeck() -> bool:
+    return sys.platform.startswith("linux") and (
+        os.path.isfile(DROIDDECK_APPIMAGE_RUN) or os.path.isfile(DROIDDECK_APPIMAGE_EXEC)
+    )
+
+
+def _find_droiddeck_lbk_dir() -> Optional[str]:
+    if not os.path.isdir(DROIDDECK_APPIMAGE_DIR):
+        return None
+    for entry in sorted(glob.glob(os.path.join(DROIDDECK_APPIMAGE_DIR, "*")), reverse=True):
+        lower_name = os.path.basename(entry).lower()
+        if "lbk" not in lower_name or not os.path.isdir(entry):
+            continue
+        if os.path.isfile(os.path.join(entry, "app", "AppRun")):
+            return entry
+    return None
+
+
+def _build_droiddeck_launch(method: str, launcher_path: str, user_home: str) -> Optional[Tuple[str, str, str]]:
+    if method == "droiddeck-dir":
+        fex_mode = "auto"
+        arch = ""
+        try:
+            fex_file = os.path.join(launcher_path, "fex")
+            if os.path.isfile(fex_file):
+                with open(fex_file, "r", encoding="utf-8", errors="ignore") as f:
+                    fex_mode = f.read().strip().lower() or "auto"
+        except OSError:
+            pass
+        try:
+            arch_file = os.path.join(launcher_path, "arch")
+            if os.path.isfile(arch_file):
+                with open(arch_file, "r", encoding="utf-8", errors="ignore") as f:
+                    arch = f.read().strip().lower()
+        except OSError:
+            pass
+
+        if fex_mode != "off" and os.path.isfile(DROIDDECK_APPIMAGE_RUN):
+            base_args = f"{shlex.quote(launcher_path)} --no-sandbox --disable-gpu-sandbox"
+            return (DROIDDECK_APPIMAGE_RUN, base_args, launcher_path)
+
+        app_run = os.path.join(launcher_path, "app", "AppRun")
+        if arch in ("x86_64", "i386") and os.path.isfile(DROIDDECK_GAME_GPU) and os.path.isfile(DROIDDECK_FEX):
+            base_args = (
+                f"--chromium -- {shlex.quote(DROIDDECK_FEX)} run --mode on -- "
+                f"{shlex.quote(app_run)} --no-sandbox --disable-gpu-sandbox --ozone-platform=x11"
+            )
+            return (DROIDDECK_GAME_GPU, base_args, os.path.dirname(app_run) or launcher_path)
+        if os.path.isfile(DROIDDECK_GAME_GPU):
+            base_args = f"--chromium -- {shlex.quote(app_run)} --no-sandbox --disable-gpu-sandbox --ozone-platform=x11"
+            return (DROIDDECK_GAME_GPU, base_args, os.path.dirname(app_run) or launcher_path)
+        return (app_run, "--no-sandbox --disable-gpu-sandbox --ozone-platform=x11", os.path.dirname(app_run) or launcher_path)
+
+    if method == "droiddeck-appimage":
+        if os.path.isfile(DROIDDECK_GAME_GPU) and os.path.isfile(DROIDDECK_APPIMAGE_EXEC):
+            base_args = (
+                f"--chromium -- {shlex.quote(DROIDDECK_APPIMAGE_EXEC)} {shlex.quote(launcher_path)} "
+                "--no-sandbox --disable-gpu-sandbox --ozone-platform=x11"
+            )
+            return (DROIDDECK_GAME_GPU, base_args, user_home)
+        if os.path.isfile(DROIDDECK_APPIMAGE_EXEC):
+            base_args = f"{shlex.quote(launcher_path)} --no-sandbox --disable-gpu-sandbox --ozone-platform=x11"
+            return (DROIDDECK_APPIMAGE_EXEC, base_args, user_home)
+    return None
+
+
 def _find_lbk_launcher(user_home: str) -> Tuple[Optional[str], Optional[str]]:
-    """Detect how LBK Launcher can be invoked on this system (AppImage preferred for Gaming Mode)."""
+    """Detect how LBK Launcher can be invoked on this system (AppImage / DroidDeck wrapper preferred)."""
+    is_droiddeck = _is_droiddeck()
+    applications_dir = os.path.join(user_home, "Applications")
+
+    if is_droiddeck and os.path.isdir(applications_dir):
+        for entry in sorted(glob.glob(os.path.join(applications_dir, "*")), reverse=True):
+            lower_name = os.path.basename(entry).lower()
+            if "lbk" in lower_name and lower_name.endswith(".appimage") and os.path.isfile(entry):
+                return ("droiddeck-appimage", entry)
+
+    if is_droiddeck:
+        imported_dir = _find_droiddeck_lbk_dir()
+        if imported_dir:
+            return ("droiddeck-dir", imported_dir)
+
     # 1. AppImage in common Steam Deck / Linux locations
     search_dirs = [
-        os.path.join(user_home, "Applications"),
+        applications_dir,
         os.path.join(user_home, "Desktop"),
         os.path.join(user_home, "Downloads"),
         os.path.join(user_home, ".local", "bin"),
@@ -767,8 +854,11 @@ def _find_lbk_launcher(user_home: str) -> Tuple[Optional[str], Optional[str]]:
             continue
         for entry in sorted(glob.glob(os.path.join(base_dir, "*")), reverse=True):
             lower_name = os.path.basename(entry).lower()
-            if "lbk" in lower_name and lower_name.endswith(".appimage") and os.path.isfile(entry) and os.access(entry, os.X_OK):
-                return ("appimage", entry)
+            if "lbk" in lower_name and lower_name.endswith(".appimage") and os.path.isfile(entry):
+                if is_droiddeck:
+                    return ("droiddeck-appimage", entry)
+                if os.access(entry, os.X_OK):
+                    return ("appimage", entry)
 
     # 2. Native binary
     for bin_candidate in [
@@ -796,7 +886,7 @@ def _get_lbk_status_sync() -> Dict[str, Any]:
     user_fp, sys_fp = _has_flatpak_app(user_home)
     method, launcher_path = _find_lbk_launcher(user_home)
     db_path = _find_lbk_db(user_home, method)
-    has_direct_launcher = method in ("flatpak", "appimage", "binary")
+    has_direct_launcher = method in ("flatpak", "appimage", "binary", "droiddeck-dir", "droiddeck-appimage")
     return {
         "installed": has_direct_launcher,
         "db_found": bool(db_path),
@@ -1314,6 +1404,20 @@ def _get_lbk_launch_spec_sync(slug: str = "", team: str = "") -> Dict[str, Any]:
             "deep_link": deep_link,
         }
 
+    if method in ("droiddeck-dir", "droiddeck-appimage"):
+        dd_spec = _build_droiddeck_launch(method, launcher_path, user_home)
+        if dd_spec:
+            bin_path, base_args, workdir = dd_spec
+            return {
+                "success": True,
+                "method": method,
+                "bin": bin_path,
+                "args": f'{base_args} "{deep_link}"' if has_target else base_args,
+                "base_args": base_args,
+                "workdir": workdir,
+                "deep_link": deep_link,
+            }
+
     if method in ("appimage", "binary"):
         base_args = "--no-sandbox --disable-gpu-sandbox"
         return {
@@ -1346,21 +1450,36 @@ def _open_in_lbk_sync(slug: str, team: str, shortcut_exe: str = "", allow_empty:
 
     if shortcut_exe:
         flatpak = shutil.which("flatpak") or "/usr/bin/flatpak"
-        if os.path.realpath(shortcut_exe) == os.path.realpath(flatpak):
+        real_shortcut = os.path.realpath(shortcut_exe)
+        droiddeck_bins = {
+            os.path.realpath(p)
+            for p in (DROIDDECK_APPIMAGE_RUN, DROIDDECK_APPIMAGE_EXEC, DROIDDECK_GAME_GPU)
+            if os.path.isfile(p)
+        }
+        if real_shortcut == os.path.realpath(flatpak):
             method, launcher_path = "flatpak", LBK_FLATPAK_ID
+        elif _is_droiddeck() and real_shortcut in droiddeck_bins and method in ("droiddeck-dir", "droiddeck-appimage"):
+            pass
         else:
-            candidate = os.path.realpath(shortcut_exe)
+            candidate = real_shortcut
             home = os.path.realpath(user_home)
             if (os.path.commonpath([candidate, home]) != home or not os.path.isfile(candidate)
                     or not os.access(candidate, os.X_OK) or "lbk" not in os.path.basename(candidate).lower()):
                 return {"success": False, "error": "Invalid LBK shortcut executable"}
-            method, launcher_path = "appimage", candidate
+            method = "droiddeck-appimage" if _is_droiddeck() else "appimage"
+            launcher_path = candidate
 
     if not method or not launcher_path:
         return {"success": False, "error": "LBK Launcher not found", "deep_link": deep_link}
 
     if method == "flatpak":
         cmd = ["flatpak", "run", launcher_path] + ([deep_link] if deep_link else [])
+    elif method in ("droiddeck-dir", "droiddeck-appimage"):
+        dd_spec = _build_droiddeck_launch(method, launcher_path, user_home)
+        if not dd_spec:
+            return {"success": False, "error": "DroidDeck LBK wrapper unavailable", "deep_link": deep_link}
+        bin_path, base_args, _ = dd_spec
+        cmd = [bin_path, *shlex.split(base_args)] + ([deep_link] if deep_link else [])
     elif method in ("appimage", "binary"):
         cmd = [launcher_path, "--no-sandbox", "--disable-gpu-sandbox"] + ([deep_link] if deep_link else [])
     else:

@@ -742,3 +742,76 @@ def test_lbk_workshop_acf_detection_marks_translations_and_catalog_installed(tmp
     catalog = main._get_lbk_catalog_map_sync()
     assert catalog["games"]["588650"]["installed"] is True
     assert catalog["games"]["999999"]["installed"] is False
+
+
+@pytest.mark.asyncio
+async def test_droiddeck_imported_dir_and_unexecutable_appimage_launch(tmp_path, monkeypatch):
+    dd_bin = tmp_path / "dd_bin"
+    dd_bin.mkdir()
+    dd_run = dd_bin / "droiddeck-appimage-run"
+    dd_exec = dd_bin / "droiddeck-appimage-exec"
+    dd_gpu = dd_bin / "droiddeck-game-gpu"
+    dd_fex = dd_bin / "droiddeck-fex"
+    for p in (dd_run, dd_exec, dd_gpu, dd_fex):
+        p.write_text("#!/bin/sh\n", encoding="utf-8")
+        p.chmod(0o755)
+
+    dd_apps = tmp_path / "opt_appimages"
+    lbk_dir = dd_apps / "lbk-launcher-linux-2"
+    (lbk_dir / "app").mkdir(parents=True)
+    app_run = lbk_dir / "app" / "AppRun"
+    app_run.write_text("#!/bin/sh\n", encoding="utf-8")
+    app_run.chmod(0o755)
+    (lbk_dir / "arch").write_text("x86_64\n", encoding="utf-8")
+    (lbk_dir / "fex").write_text("auto\n", encoding="utf-8")
+
+    fake_home = tmp_path / "root"
+    dl_dir = fake_home / "Downloads"
+    dl_dir.mkdir(parents=True)
+    dl_appimage = dl_dir / "LBK-Launcher-linux.AppImage"
+    dl_appimage.write_text("appimage", encoding="utf-8")
+    dl_appimage.chmod(0o644)
+
+    monkeypatch.setattr(main, "DROIDDECK_APPIMAGE_DIR", str(dd_apps))
+    monkeypatch.setattr(main, "DROIDDECK_APPIMAGE_RUN", str(dd_run))
+    monkeypatch.setattr(main, "DROIDDECK_APPIMAGE_EXEC", str(dd_exec))
+    monkeypatch.setattr(main, "DROIDDECK_GAME_GPU", str(dd_gpu))
+    monkeypatch.setattr(main, "DROIDDECK_FEX", str(dd_fex))
+    monkeypatch.setattr(main, "_get_decky_user_home", lambda: str(fake_home))
+    monkeypatch.setattr(main, "_get_decky_user", lambda: "root")
+    monkeypatch.setattr(main.sys, "platform", "linux")
+
+    launched = []
+    monkeypatch.setattr(main.subprocess, "Popen", lambda cmd, **kwargs: launched.append(cmd))
+
+    plugin = main.Plugin()
+    status = await plugin.get_lbk_status()
+    assert status["installed"] is True
+    assert status["launch_method"] == "droiddeck-dir"
+    assert status["launcher_path"] == str(lbk_dir)
+
+    spec = await plugin.get_lbk_launch_spec("hollow-knight", "team")
+    assert spec["success"] is True
+    assert spec["method"] == "droiddeck-dir"
+    assert spec["bin"] == str(dd_run)
+    assert str(lbk_dir) in spec["base_args"]
+    assert "lbk://games/hollow-knight/team" in spec["args"]
+
+    res = await plugin.open_in_lbk("hollow-knight", "team", str(dd_run))
+    assert res["success"] is True
+    assert launched[-1][:2] == [str(dd_run), str(lbk_dir)]
+
+    # If DroidDeck imported dir had fex=off on x86_64, fall back to game-gpu + fex on
+    (lbk_dir / "fex").write_text("off\n", encoding="utf-8")
+    spec_off = await plugin.get_lbk_launch_spec("hollow-knight", "team")
+    assert spec_off["bin"] == str(dd_gpu)
+    assert str(dd_fex) in spec_off["base_args"]
+    assert "--mode on" in spec_off["base_args"]
+
+    # If imported dir does not exist, still detect un-executable AppImage in Downloads via droiddeck-appimage-exec
+    (lbk_dir / "app" / "AppRun").unlink()
+    spec_dl = await plugin.get_lbk_launch_spec("hollow-knight", "team")
+    assert spec_dl["method"] == "droiddeck-appimage"
+    assert spec_dl["bin"] == str(dd_gpu)
+    assert str(dd_exec) in spec_dl["base_args"]
+    assert str(dl_appimage) in spec_dl["base_args"]
