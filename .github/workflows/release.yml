@@ -98,6 +98,8 @@ jobs:
                   # Copy required files
                   cp -r dist/* release/decky-lang-badge/dist/
                   cp main.py release/decky-lang-badge/
+                  mkdir -p release/decky-lang-badge/droiddeck
+                  cp droiddeck/{README.md,lbk_native.py,lbk-controller-xbox360.vdf,spellfix-arm64.bin,spellfix.c} release/decky-lang-badge/droiddeck/
                   cp plugin.json release/decky-lang-badge/
                   cp package.json release/decky-lang-badge/
                   cp LICENSE release/decky-lang-badge/

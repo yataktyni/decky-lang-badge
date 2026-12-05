@@ -2,6 +2,8 @@
 
 import asyncio
 import glob
+import hashlib
+import importlib.util
 import json
 import os
 import pwd
@@ -62,6 +64,9 @@ DROIDDECK_APPIMAGE_RUN = "/usr/local/bin/droiddeck-appimage-run"
 DROIDDECK_APPIMAGE_EXEC = "/usr/local/bin/droiddeck-appimage-exec"
 DROIDDECK_GAME_GPU = "/usr/local/bin/droiddeck-game-gpu"
 DROIDDECK_FEX = "/usr/local/bin/droiddeck-fex"
+DROIDDECK_CONTROLLER_TEMPLATE = "controller_xbox360_decky_lbk.vdf"
+DROIDDECK_LBK_APPIMAGE_SHA256 = "e4169c03cb05792a7d3dfa128c2486a0b4192c50365a167bd557daa3838ec7d8"
+DROIDDECK_LBK_APPIMAGE_URL = "https://github.com/Vadko/lbk-launcher/releases/download/v2.25.2/LBK-Launcher-linux.AppImage"
 
 HTTP_TIMEOUT = 10
 HTTP_USER_AGENT = "decky-lang-badge/2.1"
@@ -869,6 +874,23 @@ def _build_droiddeck_launch(method: str, launcher_path: str, user_home: str) -> 
             method, launcher_path = "droiddeck-dir", extracted
 
     if method == "droiddeck-dir":
+        native_dir = os.path.join(user_home, ".local", "share", "decky-lbk-arm64")
+        native_bin = os.path.join(native_dir, "lbk-launcher")
+        try:
+            with open(os.path.join(launcher_path, ".source"), encoding="utf-8") as source:
+                source_stamp = source.read()
+            with open(os.path.join(native_dir, ".source"), encoding="utf-8") as source:
+                native_stamp = source.read()
+            if (source_stamp and source_stamp == native_stamp and os.access(native_bin, os.X_OK)
+                    and os.path.samefile(os.path.join(native_dir, "resources", "app.asar"),
+                                         os.path.join(launcher_path, "app", "resources", "app.asar"))
+                    and os.path.isfile(DROIDDECK_GAME_GPU)):
+                args = (f"--chromium -- {shlex.quote(native_bin)} "
+                        "--no-sandbox --disable-gpu-sandbox --disable-gpu --ozone-platform=x11")
+                return _wrap_droiddeck_env(DROIDDECK_GAME_GPU, args, native_dir)
+        except OSError:
+            pass
+
         fex_mode = "auto"
         arch = ""
         try:
@@ -913,6 +935,120 @@ def _build_droiddeck_launch(method: str, launcher_path: str, user_home: str) -> 
             base_args = f"{shlex.quote(launcher_path)} --no-sandbox --disable-gpu-sandbox --ozone-platform=x11"
             return _wrap_droiddeck_env(DROIDDECK_APPIMAGE_EXEC, base_args, user_home)
     return None
+
+
+def _prepare_droiddeck_native(cache_dir: Optional[str], user_home: str) -> Optional[str]:
+    if os.uname().machine not in ("aarch64", "arm64"):
+        return None
+    if not cache_dir:
+        return "Could not extract the LBK AppImage for DroidDeck"
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "droiddeck", "lbk_native.py")
+        spec = importlib.util.spec_from_file_location("decky_lbk_native", path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError("Native runtime setup is missing")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.prepare(cache_dir, user_home)
+        return None
+    except Exception as error:
+        decky.logger.warn(f"[LBK] DroidDeck native runtime setup failed: {error}")
+        return str(error)
+
+
+def _install_droiddeck_desktop_shortcuts(cache_dir: str, user_home: str, uid: Optional[int], gid: Optional[int]) -> None:
+    spec = _build_droiddeck_launch("droiddeck-dir", cache_dir, user_home)
+    native_bin = os.path.join(user_home, ".local", "share", "decky-lbk-arm64", "lbk-launcher")
+    if not spec or native_bin not in shlex.split(spec[1]):
+        raise RuntimeError("Native LBK runtime is not ready for the desktop shortcut")
+
+    def desktop_arg(value: str) -> str:
+        return '"' + value.replace('%', '%%').replace('\\', '\\\\').replace('"', '\\"').replace('`', '\\`').replace('$', '\\$') + '"'
+
+    command = " ".join(desktop_arg(arg) for arg in [spec[0], *shlex.split(spec[1])])
+    icon = os.path.join(cache_dir, "app", "resources", "icon-light.png")
+    content = ("[Desktop Entry]\nType=Application\nName=LBK Launcher\n"
+               f"Exec={command}\nIcon={icon}\nTerminal=false\nCategories=Utility;\n"
+               "X-Decky-LBK-Managed=true\n")
+    applications = os.path.join(user_home, ".local", "share", "applications")
+    imported = _find_droiddeck_lbk_dir()
+    menu_name = (f"droiddeck-appimage-{os.path.basename(imported)}.desktop" if imported
+                 else "lbk-launcher-droiddeck.desktop")
+    paths = [os.path.join(user_home, "Desktop", "LBK-Launcher-DroidDeck.desktop"),
+             os.path.join(applications, menu_name)]
+    for path in paths:
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as existing:
+                if "\nX-Decky-LBK-Managed=true\n" not in existing.read():
+                    backup = path + ".decky-backup"
+                    number = 0
+                    while os.path.exists(backup):
+                        number += 1
+                        backup = path + f".decky-backup.{number}"
+                    shutil.copy2(path, backup)
+    for path in paths:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        temporary = path + ".tmp"
+        with open(temporary, "w", encoding="utf-8") as output:
+            output.write(content)
+        os.chmod(temporary, 0o755)
+        _chown_if_root(temporary, uid, gid)
+        os.replace(temporary, path)
+    previous = os.path.join(applications, "lbk-launcher-droiddeck.desktop")
+    if previous != paths[1] and os.path.isfile(previous):
+        with open(previous, encoding="utf-8") as existing:
+            if "\nX-Decky-LBK-Managed=true\n" in existing.read():
+                os.unlink(previous)
+
+
+def _install_droiddeck_imported_launcher(user_home: str, uid: Optional[int], gid: Optional[int]) -> None:
+    imported = _find_droiddeck_lbk_dir()
+    if not imported:
+        return
+    native = os.path.join(user_home, ".local", "share", "decky-lbk-arm64", "lbk-launcher")
+    app_run = os.path.join(imported, "app", "AppRun")
+    fex_file = os.path.join(imported, "fex")
+    marker = "# Managed by Decky Localization Badge\n"
+    with open(app_run, encoding="utf-8", errors="replace") as source:
+        managed = marker in source.read(512)
+    if not managed:
+        for path in (app_run, fex_file):
+            if not os.path.isfile(path):
+                continue
+            backup = os.path.join(imported, os.path.basename(path) + ".decky-backup")
+            number = 0
+            while os.path.exists(backup):
+                number += 1
+                backup = os.path.join(imported, os.path.basename(path) + f".decky-backup.{number}")
+            shutil.copy2(path, backup)
+    content = ("#!/bin/sh\n" + marker + "unset GAMESCOPE_WAYLAND_DISPLAY\n"
+               f"exec {shlex.quote(native)} --no-sandbox --disable-gpu-sandbox "
+               '--disable-gpu --ozone-platform=x11 "$@"\n')
+    for path, value, mode in ((app_run, content, 0o755), (fex_file, "off\n", 0o644)):
+        temporary = path + ".decky-tmp"
+        with open(temporary, "w", encoding="utf-8") as output:
+            output.write(value)
+        os.chmod(temporary, mode)
+        _chown_if_root(temporary, uid, gid)
+        os.replace(temporary, path)
+
+
+def _install_droiddeck_controller_template(user_home: str, uid: Optional[int], gid: Optional[int]) -> None:
+    source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "droiddeck", "lbk-controller-xbox360.vdf")
+    directory = os.path.join(user_home, ".local", "share", "Steam", "controller_base", "templates")
+    if not os.path.isdir(directory):
+        raise RuntimeError("Steam controller template directory was not found")
+    target = os.path.join(directory, DROIDDECK_CONTROLLER_TEMPLATE)
+    if os.path.exists(target):
+        with open(source, "rb") as a, open(target, "rb") as b:
+            if a.read() != b.read():
+                raise RuntimeError("The LBK controller template already exists with different content")
+        return
+    temporary = target + ".decky-tmp"
+    shutil.copyfile(source, temporary)
+    os.chmod(temporary, 0o644)
+    _chown_if_root(temporary, uid, gid)
+    os.replace(temporary, target)
 
 
 def _find_lbk_launcher(user_home: str) -> Tuple[Optional[str], Optional[str]]:
@@ -1319,6 +1455,8 @@ def _get_lbk_catalog_map_sync() -> Dict[str, Any]:
 
 def _resolve_lbk_appimage_url() -> Tuple[str, str]:
     """Resolve official Linux AppImage asset URL and filename from Vadko/lbk-launcher releases."""
+    if _is_droiddeck():
+        return DROIDDECK_LBK_APPIMAGE_URL, "LBK-Launcher-linux.AppImage"
     try:
         raw = _sync_http_get(LBK_APPIMAGE_RELEASES_API)
         data = json.loads(raw)
@@ -1351,6 +1489,16 @@ def _install_lbk_appimage_sync(
     target_path = os.path.join(apps_dir, filename)
     tmp_path = os.path.join(apps_dir, f".{filename}.tmp")
     if not overwrite and os.path.isfile(target_path) and os.path.getsize(target_path) > 0:
+        if _is_droiddeck():
+            try:
+                digest = hashlib.sha256()
+                with open(target_path, "rb") as source:
+                    for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                if digest.hexdigest() != DROIDDECK_LBK_APPIMAGE_SHA256:
+                    return {"success": False, "error": "The existing LBK AppImage is not the version verified for DroidDeck; it was preserved"}
+            except OSError as error:
+                return {"success": False, "error": f"Could not verify the existing LBK AppImage: {error}"}
         try:
             os.chmod(target_path, 0o755)
             _chown_if_root(target_path, uid, gid)
@@ -1372,16 +1520,21 @@ def _install_lbk_appimage_sync(
 
         decky.logger.info(f"[LBK] Downloading universal Linux AppImage from {url} -> {target_path}")
         req = urllib.request.Request(url, headers={"User-Agent": HTTP_USER_AGENT})
+        digest = hashlib.sha256() if _is_droiddeck() else None
         with urllib.request.urlopen(req, timeout=300, context=_get_ssl_context()) as response:
             with open(tmp_path, "wb") as out:
                 while True:
                     chunk = response.read(65536)
                     if not chunk:
                         break
+                    if digest:
+                        digest.update(chunk)
                     out.write(chunk)
 
         if not os.path.isfile(tmp_path) or os.path.getsize(tmp_path) == 0:
             raise ValueError("Downloaded AppImage is empty")
+        if digest and digest.hexdigest() != DROIDDECK_LBK_APPIMAGE_SHA256:
+            raise ValueError("This LBK AppImage is not the version verified for DroidDeck; the existing installation was preserved")
 
         os.chmod(tmp_path, 0o755)
         if is_root and uid is not None and gid is not None:
@@ -1411,7 +1564,20 @@ def _install_lbk_launcher_sync(force_reinstall: bool = False) -> Dict[str, Any]:
     user_home = _get_decky_user_home()
     user = _get_decky_user()
     _, uid, gid = _build_user_session_env(user, user_home)
-    return _install_lbk_appimage_sync(user_home, uid, gid, overwrite=force_reinstall)
+    result = _install_lbk_appimage_sync(user_home, uid, gid, overwrite=force_reinstall)
+    if result.get("success") and _is_droiddeck():
+        cache = _ensure_droiddeck_extracted_lbk(result.get("path", ""), user_home, uid, gid)
+        error = _prepare_droiddeck_native(cache, user_home)
+        if error:
+            result.update(success=False, error=f"LBK AppImage installed, but native DroidDeck setup failed: {error}")
+        else:
+            try:
+                _install_droiddeck_desktop_shortcuts(cache, user_home, uid, gid)
+                _install_droiddeck_imported_launcher(user_home, uid, gid)
+                _install_droiddeck_controller_template(user_home, uid, gid)
+            except (OSError, RuntimeError, ValueError) as error:
+                result.update(success=False, error=f"LBK installed, but DroidDeck integration setup failed: {error}")
+    return result
 
 
 def _uninstall_lbk_flatpak_sync() -> Dict[str, Any]:
@@ -1502,6 +1668,8 @@ def _get_lbk_launch_spec_sync(slug: str = "", team: str = "") -> Dict[str, Any]:
         dd_spec = _build_droiddeck_launch(method, launcher_path, user_home)
         if dd_spec:
             bin_path, base_args, workdir = dd_spec
+            template_path = os.path.join(user_home, ".local", "share", "Steam", "controller_base", "templates", DROIDDECK_CONTROLLER_TEMPLATE)
+            native_bin = os.path.join(user_home, ".local", "share", "decky-lbk-arm64", "lbk-launcher")
             return {
                 "success": True,
                 "method": method,
@@ -1510,6 +1678,7 @@ def _get_lbk_launch_spec_sync(slug: str = "", team: str = "") -> Dict[str, Any]:
                 "base_args": base_args,
                 "workdir": workdir,
                 "deep_link": deep_link,
+                "controller_layout": f"template://{DROIDDECK_CONTROLLER_TEMPLATE}" if os.path.isfile(template_path) and native_bin in shlex.split(base_args) else "",
             }
 
     if method in ("appimage", "binary"):

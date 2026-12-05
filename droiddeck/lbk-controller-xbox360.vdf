@@ -1,0 +1,749 @@
+"controller_mappings"
+{
+	"version" "3"
+	"revision" "5"
+	"export_type" "unknown"
+	"controller_type" "controller_xbox360"
+	"controller_caps" "1590271"
+	"major_revision" "0"
+	"minor_revision" "0"
+	"group"
+	{
+		"id" "0"
+		"mode" "four_buttons"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"button_a"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "mouse_button LEFT, Select, , "
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"button_b"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press ESCAPE, Back, , "
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"button_x"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press TAB, Next control, , "
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"button_y"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press RETURN, Activate, , "
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+		"settings"
+		{
+			"button_size" "17994"
+			"button_dist" "19994"
+		}
+	}
+	"group"
+	{
+		"id" "1"
+		"mode" "dpad"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"dpad_north"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press 1, Weapon 1, , "
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"dpad_south"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press 3, Weapon 3, , "
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"dpad_east"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press 2, Weapon 2, , "
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"dpad_west"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press 4, Weapon 4, , "
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+		"settings"
+		{
+			"edge_binding_radius" "24996"
+		}
+	}
+	"group"
+	{
+		"id" "2"
+		"mode" "absolute_mouse"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press E, Use, , "
+						}
+						"settings"
+						{
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+		"settings"
+		{
+			"sensitivity" "145"
+			"doubetap_max_duration" "320"
+		}
+	}
+	"group"
+	{
+		"id" "3"
+		"mode" "dpad"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"dpad_north"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "mouse_wheel SCROLL_UP, Scroll up, , "
+						}
+						"settings"
+						{
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"dpad_south"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "mouse_wheel SCROLL_DOWN, Scroll down, , "
+						}
+						"settings"
+						{
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"dpad_east"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press RIGHT_ARROW, Right, , "
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"dpad_west"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press LEFT_ARROW, Left, , "
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "mouse_button LEFT, Select, , "
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+		"settings"
+		{
+			"requires_click" "0"
+			"edge_binding_radius" "24995"
+		}
+	}
+	"group"
+	{
+		"id" "4"
+		"mode" "trigger"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"edge"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "mouse_button RIGHT, Right click"
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+							"haptic_intensity" "2"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id" "5"
+		"mode" "trigger"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"edge"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "mouse_button LEFT, Left click"
+						}
+						"settings"
+						{
+							"repeat_rate" "99"
+							"haptic_intensity" "2"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id" "7"
+		"mode" "dpad"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"dpad_north"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press UP_ARROW, Up, , "
+						}
+						"settings"
+						{
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"dpad_south"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press DOWN_ARROW, Down, , "
+						}
+						"settings"
+						{
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"dpad_east"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press RIGHT_ARROW, Right, , "
+						}
+						"settings"
+						{
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"dpad_west"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press LEFT_ARROW, Left, , "
+						}
+						"settings"
+						{
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+		"settings"
+		{
+			"requires_click" "0"
+		}
+	}
+	"group"
+	{
+		"id" "9"
+		"mode" "joystick_mouse"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "mouse_button LEFT, , "
+						}
+						"settings"
+						{
+							"haptic_intensity" "1"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+		"settings"
+		{
+			"output_joystick" "2"
+			"sensitivity" "100"
+		}
+	}
+	"group"
+	{
+		"id" "13"
+		"mode" "flickstick"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Double_Press"
+					{
+						"bindings"
+						{
+							"binding" "controller_action camera_reset 180 66 90, , "
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id" "14"
+		"mode" "flickstick"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Double_Press"
+					{
+						"bindings"
+						{
+							"binding" "controller_action camera_reset 180 66 90, , "
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id" "15"
+		"mode" "flickstick"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Double_Press"
+					{
+						"bindings"
+						{
+							"binding" "controller_action camera_reset 180 66 90, , "
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id" "16"
+		"mode" "flickstick"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Double_Press"
+					{
+						"bindings"
+						{
+							"binding" "controller_action camera_reset 180 66 90, , "
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id" "6"
+		"mode" "switches"
+		"name" ""
+		"description" ""
+		"inputs"
+		{
+			"button_escape"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press ESCAPE, Menu, , "
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"button_menu"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "key_press TAB, Map, , "
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"left_bumper"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "mouse_wheel SCROLL_UP, Scroll up"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+			"right_bumper"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding" "mouse_wheel SCROLL_DOWN, Scroll down"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+	}
+	"preset"
+	{
+		"id" "0"
+		"name" "Default"
+		"group_source_bindings"
+		{
+			"6" "switch active"
+			"0" "button_diamond active"
+			"4" "left_trigger active"
+			"5" "right_trigger active"
+			"7" "dpad active"
+			"3" "joystick active"
+			"9" "right_joystick active"
+			"13" "right_joystick inactive"
+			"14" "joystick inactive"
+		}
+	}
+	"settings"
+	{
+		"left_trackpad_mode" "0"
+		"right_trackpad_mode" "0"
+	}
+	"title" "LBK Launcher - Controller"
+	"description" "Right stick moves the cursor; left stick and bumpers scroll."
+}

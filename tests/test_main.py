@@ -565,6 +565,33 @@ async def test_reinstall_lbk_launcher_overwrites_existing_appimage(tmp_path, mon
     assert existing.read_bytes() == b"new-appimage"
 
 
+def test_droiddeck_reinstall_preserves_existing_appimage_for_unverified_download(tmp_path, monkeypatch):
+    apps = tmp_path / "Applications"
+    apps.mkdir()
+    existing = apps / "LBK-Launcher-linux.AppImage"
+    existing.write_bytes(b"working-installation")
+    monkeypatch.setattr(main, "_is_droiddeck", lambda: True)
+    monkeypatch.setattr(main, "_resolve_lbk_appimage_url", lambda: ("https://example.com/lbk.AppImage", existing.name))
+    monkeypatch.setattr(main.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(b"unverified-update"))
+    result = main._install_lbk_appimage_sync(str(tmp_path), None, None, overwrite=True)
+    assert result["success"] is False
+    assert "existing installation was preserved" in result["error"]
+    assert existing.read_bytes() == b"working-installation"
+    assert not (apps / f".{existing.name}.tmp").exists()
+    monkeypatch.setattr(main, "_ensure_droiddeck_extracted_lbk", lambda *_: pytest.fail("unverified image must not be extracted"))
+    result = main._install_lbk_appimage_sync(str(tmp_path), None, None)
+    assert result["success"] is False
+    assert existing.read_bytes() == b"working-installation"
+
+
+def test_droiddeck_uses_verified_appimage_release(monkeypatch):
+    monkeypatch.setattr(main, "_is_droiddeck", lambda: True)
+    monkeypatch.setattr(main, "_sync_http_get", lambda *_: pytest.fail("DroidDeck should not select an unverified latest release"))
+    url, filename = main._resolve_lbk_appimage_url()
+    assert url == main.DROIDDECK_LBK_APPIMAGE_URL
+    assert filename == "LBK-Launcher-linux.AppImage"
+
+
 @pytest.mark.asyncio
 async def test_uninstall_lbk_flatpak_removes_user_flatpak_and_preserves_data(tmp_path, monkeypatch):
     fp_active = tmp_path / ".local/share/flatpak/app/com.lbk.launcher/x86_64/stable/active/files"
@@ -742,6 +769,126 @@ def test_lbk_workshop_acf_detection_marks_translations_and_catalog_installed(tmp
     catalog = main._get_lbk_catalog_map_sync()
     assert catalog["games"]["588650"]["installed"] is True
     assert catalog["games"]["999999"]["installed"] is False
+
+
+def test_droiddeck_native_runtime_requires_matching_appimage(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    extracted = home / ".cache" / "decky-lbk-appimage"
+    resources = extracted / "app" / "resources"
+    resources.mkdir(parents=True)
+    (resources / "app.asar").write_text("app")
+    (extracted / ".source").write_text("version 1")
+    native = home / ".local" / "share" / "decky-lbk-arm64"
+    (native / "resources").mkdir(parents=True)
+    (native / "resources" / "app.asar").symlink_to(resources / "app.asar")
+    (native / ".source").write_text("version 1")
+    binary = native / "lbk-launcher"
+    binary.write_text("binary")
+    binary.chmod(0o755)
+    gpu = tmp_path / "droiddeck-game-gpu"
+    gpu.write_text("gpu")
+    monkeypatch.setattr(main, "DROIDDECK_GAME_GPU", str(gpu))
+
+    spec = main._build_droiddeck_launch("droiddeck-dir", str(extracted), str(home))
+    assert str(binary) in spec[1]
+    assert "--disable-gpu " in spec[1]
+    templates = home / ".local/share/Steam/controller_base/templates"
+    templates.mkdir(parents=True)
+    (templates / main.DROIDDECK_CONTROLLER_TEMPLATE).write_text("template")
+    monkeypatch.setattr(main, "_get_decky_user_home", lambda: str(home))
+    monkeypatch.setattr(main, "_find_lbk_launcher", lambda _: ("droiddeck-dir", str(extracted)))
+    launch_spec = main._get_lbk_launch_spec_sync()
+    assert launch_spec["controller_layout"] == f"template://{main.DROIDDECK_CONTROLLER_TEMPLATE}"
+    (native / ".source").write_text("old version")
+    fallback = main._build_droiddeck_launch("droiddeck-dir", str(extracted), str(home))
+    assert str(binary) not in fallback[1]
+    assert "--disable-gpu " not in fallback[1]
+    assert main._get_lbk_launch_spec_sync()["controller_layout"] == ""
+
+
+def test_droiddeck_native_install_failure_is_reported(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "_get_decky_user_home", lambda: str(tmp_path))
+    monkeypatch.setattr(main, "_get_decky_user", lambda: "root")
+    monkeypatch.setattr(main, "_build_user_session_env", lambda *_: ({}, None, None))
+    monkeypatch.setattr(main, "_is_droiddeck", lambda: True)
+    monkeypatch.setattr(main, "_install_lbk_appimage_sync", lambda *_args, **_kw: {"success": True, "path": "image"})
+    monkeypatch.setattr(main, "_ensure_droiddeck_extracted_lbk", lambda *_: "cache")
+    monkeypatch.setattr(main, "_prepare_droiddeck_native", lambda *_: "checksum mismatch")
+    result = main._install_lbk_launcher_sync()
+    assert result["success"] is False
+    assert "AppImage installed" in result["error"]
+    assert "checksum mismatch" in result["error"]
+
+
+def test_droiddeck_install_creates_desktop_and_menu_shortcuts(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "_get_decky_user_home", lambda: str(tmp_path))
+    monkeypatch.setattr(main, "_get_decky_user", lambda: "root")
+    monkeypatch.setattr(main, "_build_user_session_env", lambda *_: ({}, 0, 0))
+    monkeypatch.setattr(main, "_is_droiddeck", lambda: True)
+    monkeypatch.setattr(main, "_install_lbk_appimage_sync", lambda *_args, **_kw: {"success": True, "path": "image"})
+    monkeypatch.setattr(main, "_ensure_droiddeck_extracted_lbk", lambda *_: "cache")
+    monkeypatch.setattr(main, "_prepare_droiddeck_native", lambda *_: None)
+    created = []
+    monkeypatch.setattr(main, "_install_droiddeck_desktop_shortcuts", lambda *args: created.append(args))
+    monkeypatch.setattr(main, "_install_droiddeck_imported_launcher", lambda *args: None)
+    monkeypatch.setattr(main, "_install_droiddeck_controller_template", lambda *args: None)
+    assert main._install_lbk_launcher_sync()["success"] is True
+    assert created == [("cache", str(tmp_path), 0, 0)]
+
+
+def test_droiddeck_desktop_shortcuts_use_native_runtime_and_preserve_existing(tmp_path, monkeypatch):
+    home = tmp_path / "home with spaces"
+    cache = home / "cache"
+    native = home / ".local/share/decky-lbk-arm64/lbk-launcher"
+    monkeypatch.setattr(main, "_find_droiddeck_lbk_dir", lambda: None)
+    monkeypatch.setattr(main, "_build_droiddeck_launch", lambda *_: (
+        "/usr/bin/env", f"-u GAMESCOPE_WAYLAND_DISPLAY '/usr/local/bin/droiddeck-game-gpu' -- '{native}' --disable-gpu", str(home)))
+    main._install_droiddeck_desktop_shortcuts(str(cache), str(home), None, None)
+    desktop = home / "Desktop/LBK-Launcher-DroidDeck.desktop"
+    menu = home / ".local/share/applications/lbk-launcher-droiddeck.desktop"
+    assert desktop.read_text() == menu.read_text()
+    assert f'"{native}"' in desktop.read_text()
+    assert '"--disable-gpu"' in desktop.read_text()
+    assert desktop.stat().st_mode & 0o111
+    menu.write_text("user-owned shortcut")
+    main._install_droiddeck_desktop_shortcuts(str(cache), str(home), None, None)
+    assert menu.with_name(menu.name + ".decky-backup").read_text() == "user-owned shortcut"
+    assert menu.read_text() == desktop.read_text()
+    monkeypatch.setattr(main, "_find_droiddeck_lbk_dir", lambda: "/opt/appimages/user/lbk-launcher-linux-2")
+    main._install_droiddeck_desktop_shortcuts(str(cache), str(home), None, None)
+    replacement = menu.with_name("droiddeck-appimage-lbk-launcher-linux-2.desktop")
+    assert replacement.read_text() == desktop.read_text()
+    assert not menu.exists()
+
+
+def test_droiddeck_imported_launcher_preserves_original_and_updates_idempotently(tmp_path, monkeypatch):
+    imported = tmp_path / "lbk-launcher"
+    (imported / "app").mkdir(parents=True)
+    app_run = imported / "app" / "AppRun"
+    app_run.write_text("#!/bin/sh\necho original\n")
+    (imported / "fex").write_text("auto\n")
+    monkeypatch.setattr(main, "_find_droiddeck_lbk_dir", lambda: str(imported))
+    main._install_droiddeck_imported_launcher(str(tmp_path), None, None)
+    assert (imported / "AppRun.decky-backup").read_text() == "#!/bin/sh\necho original\n"
+    assert (imported / "fex.decky-backup").read_text() == "auto\n"
+    assert (imported / "fex").read_text() == "off\n"
+    assert '--disable-gpu --ozone-platform=x11 "$@"' in app_run.read_text()
+    assert 'unset GAMESCOPE_WAYLAND_DISPLAY' in app_run.read_text()
+    main._install_droiddeck_imported_launcher(str(tmp_path), None, None)
+    assert not (imported / "AppRun.decky-backup.1").exists()
+
+
+def test_droiddeck_controller_template_preserves_existing(tmp_path):
+    directory = tmp_path / ".local/share/Steam/controller_base/templates"
+    directory.mkdir(parents=True)
+    main._install_droiddeck_controller_template(str(tmp_path), None, None)
+    target = directory / main.DROIDDECK_CONTROLLER_TEMPLATE
+    assert "LBK Launcher - Controller" in target.read_text()
+    main._install_droiddeck_controller_template(str(tmp_path), None, None)
+    target.write_text("user template")
+    with pytest.raises(RuntimeError, match="different content"):
+        main._install_droiddeck_controller_template(str(tmp_path), None, None)
+    assert target.read_text() == "user template"
 
 
 @pytest.mark.asyncio

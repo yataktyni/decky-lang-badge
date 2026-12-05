@@ -438,3 +438,31 @@ it("replaces incompatible raw AppImage shortcut with DroidDeck wrapper shortcut"
   );
   expect(run).toHaveBeenCalledWith("droiddeck-game-id", "", -1, 100);
 });
+
+it.each([
+  { current: { URL: "default://lbk launcher", bSelected: true }, controllers: [{ nControllerIndex: 3 }], applies: true },
+  { current: { URL: "template://offered.vdf", bSelected: false }, controllers: [{ nControllerIndex: 3 }], applies: true },
+  { current: { URL: "autosave:///user-layout.vdf", bSelected: true }, controllers: [{ nControllerIndex: 3 }], applies: false },
+  { current: { bSelected: true }, controllers: [{ nControllerIndex: 3 }], applies: false },
+  { current: { URL: "default://lbk launcher", bSelected: true }, controllers: [{ nControllerIndex: 3 }, { nControllerIndex: 4 }], applies: false },
+])("only applies the DroidDeck layout to an unselected single controller: $applies", async ({ current, controllers, applies }) => {
+  const url = "template://controller_xbox360_decky_lbk.vdf";
+  const set = vi.fn();
+  const get = vi.fn().mockResolvedValueOnce(current).mockResolvedValue({ URL: url, bSelected: true });
+  vi.stubGlobal("ControllerStore", { GetControllers: () => controllers });
+  vi.stubGlobal("SteamClient", {
+    Input: { GetConfigForAppAndController: get, SetSelectedConfigForApp: set },
+    Apps: {
+      RunGame: vi.fn(),
+      RegisterForAppDetails: (_id: number, cb: (details: object) => void) => {
+        queueMicrotask(() => cb({ strShortcutExe: "/usr/bin/env", strShortcutLaunchOptions: "lbk-native" }));
+        return { unregister: vi.fn() };
+      },
+    },
+  });
+  vi.stubGlobal("appStore", { allApps: [{ appid: 3888888888, display_name: "LBK Launcher", m_gameid: "lbk" }] });
+  callMock.mockResolvedValue({ success: true, method: "droiddeck-dir", bin: "/usr/bin/env", base_args: "lbk-native", controller_layout: url });
+  expect((await launchLbkLauncher()).success).toBe(true);
+  if (applies) expect(set).toHaveBeenCalledWith(3888888888, 3, url, false, 1);
+  else expect(set).not.toHaveBeenCalled();
+});

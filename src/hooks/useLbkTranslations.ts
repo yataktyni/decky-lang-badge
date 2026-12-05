@@ -217,11 +217,16 @@ interface LbkLaunchSpec {
     base_args?: string;
     workdir?: string;
     deep_link?: string;
+    controller_layout?: string;
     error?: string;
 }
 
 declare const SteamClient:
     | {
+        Input?: {
+            GetConfigForAppAndController?: (appId: number, index: number) => Promise<{ URL?: string; bSelected?: boolean } | null>;
+            SetSelectedConfigForApp?: (appId: number, index: number, url: string, preview: boolean, selectionType: number) => Promise<void> | void;
+        };
         Apps?: {
             AddShortcut?: (name: string, exe: string, startDir: string, launchOptions: string) => Promise<number>;
             SetShortcutName?: (appId: number, name: string) => void;
@@ -568,6 +573,25 @@ function navigateBackToSource(returnRoute: string | null, returnAppId?: string):
 
 let shortcutLaunchPending: Promise<boolean> | null = null;
 
+async function applyDroiddeckControllerLayout(spec: LbkLaunchSpec, appId: number): Promise<void> {
+    if (!spec.controller_layout || typeof SteamClient === "undefined") return;
+    const input = SteamClient.Input;
+    const globals = globalThis as typeof globalThis & { ControllerStore?: { GetControllers?: () => Array<{ nControllerIndex?: number }> } };
+    try {
+        const controllers = globals.ControllerStore?.GetControllers?.();
+        if (!input?.GetConfigForAppAndController || !input.SetSelectedConfigForApp || controllers?.length !== 1) return;
+        const index = controllers[0].nControllerIndex;
+        if (typeof index !== "number") return;
+        const current = await input.GetConfigForAppAndController(appId, index);
+        if (!current || (current.bSelected !== false && !current.URL?.startsWith("default://"))) return;
+        await input.SetSelectedConfigForApp(appId, index, spec.controller_layout, false, 1);
+        const selected = await input.GetConfigForAppAndController(appId, index);
+        if (selected?.URL !== spec.controller_layout) log.warn("LBK controller layout selection was not confirmed by Steam");
+    } catch (error) {
+        log.warn("Could not apply LBK controller layout:", error);
+    }
+}
+
 async function launchViaSteamShortcut(spec: LbkLaunchSpec, slug = "", team = "", returnAppId?: string): Promise<boolean> {
     const previous = shortcutLaunchPending;
     const current = (async () => {
@@ -640,6 +664,7 @@ async function launchViaSteamShortcutOnce(
         if (e.unAppID !== target.appId) return;
         if (e.bRunning) {
             restoreBaseArgs();
+            void applyDroiddeckControllerLayout(spec, target.appId);
             return;
         }
         restoreBaseArgs();
@@ -656,6 +681,7 @@ async function launchViaSteamShortcutOnce(
             await sleep(50);
         }
         await SteamClient.Apps.RunGame(target.gameId, "", -1, 100);
+        await applyDroiddeckControllerLayout(spec, target.appId);
         if (!restored) {
             restoreTimer = setTimeout(restoreBaseArgs, 2500);
         }
