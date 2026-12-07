@@ -18,7 +18,7 @@ vi.mock("../src/logger", () => ({
   },
 }));
 
-import { loadSettings, useSettings, callBackend } from "../src/hooks/useSettings";
+import { loadSettings, useSettings, callBackend, startSettingsSync } from "../src/hooks/useSettings";
 
 function HookProbe(props: { onSnapshot: (v: any) => void }) {
   const state = useSettings();
@@ -90,5 +90,28 @@ describe("useSettings / loadSettings", () => {
       expect(latest.settings.offsetX).toBe(123);
     });
     expect(callMock).toHaveBeenLastCalledWith("set_settings", "offsetX", 123);
+  });
+
+  it("syncs SettingsContext across external hot-reloaded Settings events", async () => {
+    const stopSync = startSettingsSync();
+    let latest: any;
+    render(React.createElement(HookProbe, { onSnapshot: (v: any) => (latest = v) }));
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("__ukrBadgeSettingsUpdated", {
+          detail: {
+            sourceId: "external-bundle",
+            settings: { thumbnailPosition: "top-right", targetLanguage: "pl" },
+          },
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(latest.settings.thumbnailPosition).toBe("top-right");
+      expect(latest.settings.targetLanguage).toBe("pl");
+    });
+    stopSync();
   });
 });

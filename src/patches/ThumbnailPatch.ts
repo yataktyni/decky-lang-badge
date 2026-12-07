@@ -51,6 +51,30 @@ export function isSearchRoute(pathname: string): boolean {
     return clean === "/search" || clean.startsWith("/search/");
 }
 
+export function isHomeRoute(pathname: string): boolean {
+    const clean = (pathname || "").trim().toLowerCase();
+    return clean === "/" || clean === "/library/home" || clean.startsWith("/library/home/");
+}
+
+/**
+ * Home "Recent Games" shelf cards sit above `[id*="WhatsNew_Content"]` where Valve puts
+ * Verified/Controller icons at bottom-right, so badges stay anchored at top-right.
+ */
+export function isRecentGamesTarget(target: Element | null, pathname: string): boolean {
+    if (!target || !isHomeRoute(pathname)) return false;
+    return !target.closest('[id*="WhatsNew_Content"]');
+}
+
+export function resolveThumbnailPosition(
+    target: Element | null,
+    pathname: string,
+    configured?: ThumbnailPosition
+): ThumbnailPosition {
+    if (isSearchRoute(pathname)) return "bottom-right";
+    if (isRecentGamesTarget(target, pathname)) return "top-right";
+    return configured || "top-left";
+}
+
 function scheduleSearchLookup(appId: string, lang: LanguageConfig): void {
     if (typeof fetchNoCors !== "function" || !/^\d+$/.test(appId)) return;
     const key = `${lang.code}:${appId}`;
@@ -187,6 +211,51 @@ export function isMediaOrNonCoverImage(src: string): boolean {
     return /\/gamerecordings\/|\/screenshots\/|\/overlays\/thumbnail|\/ugc\/|steamusercontent|steamuserimages|screenshot|recording|timeline|clip_|^blob:|^data:/i.test(
         src
     );
+}
+
+export function isTooSmallCoverImage(img: HTMLImageElement | null | undefined, isSearch = false): boolean {
+    if (!img) return false;
+    try {
+        const rect = img.getBoundingClientRect();
+        if (rect.width <= 0 && rect.height <= 0) return false;
+        const minW = 60;
+        const minH = isSearch ? 28 : 40;
+        return rect.width < minW || rect.height < minH;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Excludes What's New news/update feed cards (e.g. "Recently updated on this device"
+ * 32x32 game icons inside virtualized list rows) while keeping real game capsules.
+ */
+export function isNewsOrUpdateFeedCard(
+    target: Element | null,
+    img?: HTMLImageElement | null,
+    isSearch = false
+): boolean {
+    if (isTooSmallCoverImage(img, isSearch)) {
+        return true;
+    }
+    if (!target || isSearch) return false;
+    if (!target.closest('[id*="WhatsNew_Content"]')) return false;
+    if (target.closest('._2jcrulL_vwJBIBN9YE25y0')) return true;
+
+    const src = img?.src || "";
+    const isNamedCoverAsset = /(?:library_600x900|library_capsule|library_header|capsule_|\/header\.)/i.test(src);
+    if (target.parentElement?.classList?.contains("ReactVirtualized__Grid__innerScrollContainer") && !isNamedCoverAsset) {
+        return true;
+    }
+
+    const hasSiblingTextBlock = Array.from(target.children).some(
+        (child) =>
+            child.tagName !== "IMG" &&
+            child.tagName !== "INPUT" &&
+            !child.classList.contains(BADGE_CLASS) &&
+            (child.textContent || "").trim().length > 0
+    );
+    return hasSiblingTextBlock && !isNamedCoverAsset;
 }
 
 export function isMediaCardElement(el: Element | null): boolean {
@@ -417,13 +486,20 @@ export function resolveThumbnailBadge(
     return null;
 }
 
-function applyBadgeToTarget(target: HTMLElement, appId: string | null, win: Window, isSearch = false): void {
+function applyBadgeToTarget(
+    target: HTMLElement,
+    appId: string | null,
+    win: Window,
+    isSearch = false,
+    pathname = "",
+    img?: HTMLImageElement | null
+): void {
     const settings = SettingsContext.value;
     if (!settings.showOnThumbnails) return;
 
     let existing = target.querySelector(`:scope > .${BADGE_CLASS}`) as HTMLElement | null;
 
-    if (!appId) {
+    if (!appId || isNewsOrUpdateFeedCard(target, img, isSearch)) {
         existing?.remove();
         return;
     }
@@ -456,7 +532,7 @@ function applyBadgeToTarget(target: HTMLElement, appId: string | null, win: Wind
         // ignore
     }
 
-    const pos: ThumbnailPosition = isSearch ? "bottom-right" : (settings.thumbnailPosition || "top-left");
+    const pos = resolveThumbnailPosition(target, pathname, settings.thumbnailPosition);
     const signature = `${targetLang.code}:${appId}:${spec.key}:${pos}`;
 
     if (existing) {
@@ -541,7 +617,11 @@ function scanCapsules(): void {
         const target = img.parentElement;
         if (!target || visitedTargets.has(target)) return;
         visitedTargets.add(target);
-        if (isMediaOrNonCoverImage(img.src) || isMediaCardElement(target)) {
+        if (
+            isMediaOrNonCoverImage(img.src) ||
+            isMediaCardElement(target) ||
+            isNewsOrUpdateFeedCard(target, img, isSearch)
+        ) {
             target.querySelector(`:scope > .${BADGE_CLASS}`)?.remove();
             return;
         }
@@ -550,7 +630,7 @@ function scanCapsules(): void {
             target.querySelector(`:scope > .${BADGE_CLASS}`)?.remove();
             return;
         }
-        applyBadgeToTarget(target, appId, win, isSearch);
+        applyBadgeToTarget(target, appId, win, isSearch, pathname, img);
     });
 
     // Pass 2: Standard Steam gridcells/listitems fallback (for Fiber/data-id capsules without /assets/ URL)
@@ -564,6 +644,8 @@ function scanCapsules(): void {
         if (
             isMediaCardElement(capsule) ||
             isMediaCardElement(target) ||
+            isNewsOrUpdateFeedCard(target, img, isSearch) ||
+            isNewsOrUpdateFeedCard(capsule, img, isSearch) ||
             (img?.src && isMediaOrNonCoverImage(img.src))
         ) {
             target.querySelector(`:scope > .${BADGE_CLASS}`)?.remove();
@@ -571,7 +653,7 @@ function scanCapsules(): void {
             return;
         }
         const appId = extractCapsuleAppId(capsule);
-        applyBadgeToTarget(target, appId, win, isSearch);
+        applyBadgeToTarget(target, appId, win, isSearch, pathname, img);
     });
 }
 

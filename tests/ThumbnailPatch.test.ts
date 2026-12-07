@@ -12,13 +12,18 @@ vi.mock("../src/hooks/useBadgeStatus", () => ({
 import {
   extractCapsuleAppId,
   hasOfficialUkrainianInAppStore,
+  isHomeRoute,
   isMediaCardElement,
   isMediaOrNonCoverImage,
+  isNewsOrUpdateFeedCard,
   isNonGameRoute,
+  isRecentGamesTarget,
   isSearchRoute,
   initThumbnailPatch,
   resolveThumbnailBadge,
+  resolveThumbnailPosition,
 } from "../src/patches/ThumbnailPatch";
+import { SettingsContext } from "../src/hooks/useSettings";
 
 describe("ThumbnailPatch helpers", () => {
   it("extractCapsuleAppId reads data-id and Steam asset img URLs", () => {
@@ -179,10 +184,116 @@ describe("ThumbnailPatch helpers", () => {
     stop();
     try {
       await new Promise((resolve) => setTimeout(resolve, 600));
-      expect(parent.querySelector(".ukr-thumb-badge")).toBeNull();
+    expect(parent.querySelector(".ukr-thumb-badge")).toBeNull();
     } finally {
       parent.remove();
       delete (window as any).SteamUIStore;
+    }
+  });
+
+  it("skips What's New Recently Updated news cards (32x32 feed icons) while keeping recommended cover capsules", async () => {
+    const whatsNew = document.createElement("div");
+    whatsNew.id = "«r4bp»WhatsNew_Content";
+
+    const updateGrid = document.createElement("div");
+    updateGrid.className = "ReactVirtualized__Grid _2jcrulL_vwJBIBN9YE25y0";
+    const updateInner = document.createElement("div");
+    updateInner.className = "ReactVirtualized__Grid__innerScrollContainer";
+
+    const newsCard = document.createElement("div");
+    newsCard.className = "Panel Focusable";
+    newsCard.getBoundingClientRect = () => ({ width: 312, height: 106, top: 0, left: 0, right: 312, bottom: 106, x: 0, y: 0, toJSON: () => {} });
+    const iconImg = document.createElement("img");
+    iconImg.src = "https://steamloopback.host/assets/1091500/a431361e5dae5fd6ac2433064b62b2a37abc38f1.jpg";
+    iconImg.getBoundingClientRect = () => ({ width: 32, height: 32, top: 10, left: 10, right: 42, bottom: 42, x: 10, y: 10, toJSON: () => {} });
+    const textDiv = document.createElement("div");
+    textDiv.textContent = "Cyberpunk 2077 Оновлено";
+    newsCard.append(iconImg, textDiv);
+    updateInner.appendChild(newsCard);
+    updateGrid.appendChild(updateInner);
+    whatsNew.appendChild(updateGrid);
+
+    // Also test a news card without layout geometry (0x0 in jsdom) inside Recently Updated grid
+    expect(isNewsOrUpdateFeedCard(newsCard, iconImg)).toBe(true);
+    iconImg.getBoundingClientRect = () => ({ width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => {} });
+    expect(isNewsOrUpdateFeedCard(newsCard, iconImg)).toBe(true);
+    iconImg.getBoundingClientRect = () => ({ width: 32, height: 32, top: 10, left: 10, right: 42, bottom: 42, x: 10, y: 10, toJSON: () => {} });
+
+    const recWrapper = document.createElement("div");
+    recWrapper.className = "_1R9r2OBCxAmtuUVrgBEUBw ZsU8nIIpj8MJn0vzMzSp1";
+    recWrapper.getBoundingClientRect = () => ({ width: 228, height: 107, top: 0, left: 0, right: 228, bottom: 107, x: 0, y: 0, toJSON: () => {} });
+    const recImg = document.createElement("img");
+    recImg.src = "https://steamloopback.host/assets/1091500/library_header.jpg";
+    recImg.getBoundingClientRect = () => ({ width: 228, height: 107, top: 0, left: 0, right: 228, bottom: 107, x: 0, y: 0, toJSON: () => {} });
+    recWrapper.appendChild(recImg);
+    whatsNew.appendChild(recWrapper);
+    expect(isNewsOrUpdateFeedCard(recWrapper, recImg)).toBe(false);
+
+    document.body.appendChild(whatsNew);
+
+    (window as any).SteamUIStore = {
+      WindowStore: {
+        GamepadUIMainWindowInstance: {
+          m_history: { location: { pathname: "/library/home" } },
+          BrowserWindow: window,
+        },
+      },
+    };
+
+    const stop = initThumbnailPatch();
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(newsCard.querySelector(".ukr-thumb-badge")).toBeNull();
+      expect(recWrapper.querySelector(".ukr-thumb-badge")).not.toBeNull();
+    } finally {
+      stop();
+      whatsNew.remove();
+      delete (window as any).SteamUIStore;
+    }
+  });
+
+  it("forces top-right corner on Home Recent Games while honoring configured corner in Library", async () => {
+    const prevSettings = SettingsContext.value;
+    SettingsContext.next({ ...prevSettings, thumbnailPosition: "bottom-right" });
+
+    const recentWrap = document.createElement("div");
+    recentWrap.getBoundingClientRect = () => ({ width: 134, height: 190, top: 0, left: 0, right: 134, bottom: 190, x: 0, y: 0, toJSON: () => {} });
+    const recentImg = document.createElement("img");
+    recentImg.src = "https://steamloopback.host/assets/1091500/library_600x900.jpg";
+    recentImg.getBoundingClientRect = () => ({ width: 134, height: 190, top: 0, left: 0, right: 134, bottom: 190, x: 0, y: 0, toJSON: () => {} });
+    recentWrap.appendChild(recentImg);
+    document.body.appendChild(recentWrap);
+
+    expect(isHomeRoute("/library/home")).toBe(true);
+    expect(isRecentGamesTarget(recentWrap, "/library/home")).toBe(true);
+    expect(isRecentGamesTarget(recentWrap, "/library")).toBe(false);
+    expect(resolveThumbnailPosition(recentWrap, "/library/home", "bottom-right")).toBe("top-right");
+    expect(resolveThumbnailPosition(recentWrap, "/library", "bottom-right")).toBe("bottom-right");
+    expect(resolveThumbnailPosition(recentWrap, "/search", "top-left")).toBe("bottom-right");
+
+    (window as any).SteamUIStore = {
+      WindowStore: {
+        GamepadUIMainWindowInstance: {
+          m_history: { location: { pathname: "/library/home" } },
+          BrowserWindow: window,
+        },
+      },
+    };
+
+    const stop = initThumbnailPatch();
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const badge = recentWrap.querySelector(".ukr-thumb-badge") as HTMLElement | null;
+      expect(badge).not.toBeNull();
+      expect(badge?.style.top).toBe("6px");
+      expect(badge?.style.right).toBe("6px");
+      expect(badge?.style.bottom).toBe("");
+      expect(badge?.style.left).toBe("");
+    } finally {
+      stop();
+      recentWrap.remove();
+      delete (window as any).SteamUIStore;
+      SettingsContext.next(prevSettings);
     }
   });
 });

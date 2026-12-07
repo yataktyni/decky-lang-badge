@@ -51,10 +51,40 @@ const DEFAULT_SETTINGS: Settings = {
 const SettingsContext = new BehaviorSubject<Settings>(DEFAULT_SETTINGS);
 const LoadingContext = new BehaviorSubject<boolean>(true);
 
+const SETTINGS_SYNC_EVENT = "__ukrBadgeSettingsUpdated";
+const SETTINGS_INSTANCE_ID = Math.random().toString(36).slice(2);
+
+/**
+ * Syncs SettingsContext when another hot-reloaded Settings UI closure saves changes.
+ */
+export function startSettingsSync(): () => void {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+        return () => {};
+    }
+    const handler = (evt: Event) => {
+        const detail = (evt as CustomEvent<{ sourceId?: string; settings?: Partial<Settings> }>)?.detail;
+        if (!detail || detail.sourceId === SETTINGS_INSTANCE_ID || !detail.settings) return;
+        SettingsContext.next({ ...DEFAULT_SETTINGS, ...detail.settings });
+    };
+    window.addEventListener(SETTINGS_SYNC_EVENT, handler);
+    return () => window.removeEventListener(SETTINGS_SYNC_EVENT, handler);
+}
+
 async function updateSetting<K extends keyof Settings>(key: K, value: Settings[K]) {
     const oldSettings = SettingsContext.value;
     const newSettings = { ...oldSettings, [key]: value };
     SettingsContext.next(newSettings);
+    try {
+        if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+            window.dispatchEvent(
+                new CustomEvent(SETTINGS_SYNC_EVENT, {
+                    detail: { sourceId: SETTINGS_INSTANCE_ID, settings: newSettings },
+                })
+            );
+        }
+    } catch {
+        // ignore
+    }
 
     try {
         await Promise.race([

@@ -12,7 +12,7 @@ import { FaFlag } from "react-icons/fa";
 import { Settings } from "./settings";
 
 import Badge from "./components/Badge";
-import { loadSettings, SettingsContext } from "./hooks/useSettings";
+import { loadSettings, SettingsContext, startSettingsSync } from "./hooks/useSettings";
 import { refreshPluginVersionInfo, usePluginUpdate } from "./hooks/usePluginUpdate";
 import { resolveTargetLanguage } from "./languages";
 import { initStorePatch } from "./patches/StorePatch";
@@ -234,6 +234,7 @@ const SettingsPanel: React.FC = () => {
 export default definePlugin(() => {
     // Load settings on plugin init
     loadSettings();
+    const stopSettingsSync = startSettingsSync();
 
     // Check for newer plugin release in background so Decky list/tab dot appears immediately
     void refreshPluginVersionInfo(false);
@@ -254,6 +255,7 @@ export default definePlugin(() => {
         icon: <PluginIconWithUpdateDot />,
         content: <SettingsPanel />,
         onDismount() {
+            stopSettingsSync();
             routerHook.removePatch("/library/app/:appid", libraryPatch);
             stopStorePatch();
             stopThumbnailPatch();
