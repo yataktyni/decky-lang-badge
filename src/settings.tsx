@@ -777,7 +777,7 @@ export const Settings: FC = () => {
                                 rgOptions={thumbPosOptions}
                                 selectedOption={Math.max(
                                     0,
-                                    thumbPosOptions.findIndex((o) => o.value === (settings.thumbnailPosition || "top-left"))
+                                    thumbPosOptions.findIndex((o) => o.value === (settings.thumbnailPosition || "top-right"))
                                 )}
                                 onChange={(n: any) =>
                                     setThumbnailPosition(thumbPosOptions.find((o) => o.data === n.data)!.value)

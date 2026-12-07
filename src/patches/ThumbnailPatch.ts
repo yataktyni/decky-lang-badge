@@ -70,9 +70,9 @@ export function resolveThumbnailPosition(
     pathname: string,
     configured?: ThumbnailPosition
 ): ThumbnailPosition {
-    if (isSearchRoute(pathname)) return "bottom-right";
+    if (isSearchRoute(pathname)) return "top-right";
     if (isRecentGamesTarget(target, pathname)) return "top-right";
-    return configured || "top-left";
+    return configured || "top-right";
 }
 
 function scheduleSearchLookup(appId: string, lang: LanguageConfig): void {

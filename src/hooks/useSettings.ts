@@ -45,7 +45,7 @@ const DEFAULT_SETTINGS: Settings = {
     storeOffsetY: 20,
     enableLbkIntegration: true,
     showOnThumbnails: true,
-    thumbnailPosition: "top-left",
+    thumbnailPosition: "top-right",
 };
 
 const SettingsContext = new BehaviorSubject<Settings>(DEFAULT_SETTINGS);

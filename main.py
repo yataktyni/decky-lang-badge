@@ -52,7 +52,7 @@ DEFAULT_SETTINGS: Settings = {
     "storeOffsetY": 20,
     "enableLbkIntegration": True,
     "showOnThumbnails": True,
-    "thumbnailPosition": "top-left",
+    "thumbnailPosition": "top-right",
 }
 
 LBK_FLATPAK_ID = "com.lbk.launcher"

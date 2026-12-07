@@ -130,7 +130,7 @@ describe("ThumbnailPatch helpers", () => {
     expect(isSearchRoute("/library/home")).toBe(false);
   });
 
-    it("places compact bottom-right badges on global /search cards", async () => {
+    it("places compact top-right badges on global /search cards", async () => {
     const parent = document.createElement("div");
     const img = document.createElement("img");
     img.src = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1091500/abc/capsule_231x87.jpg";
@@ -152,9 +152,9 @@ describe("ThumbnailPatch helpers", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       const badge = parent.querySelector(".ukr-thumb-badge") as HTMLElement | null;
       expect(badge).not.toBeNull();
-      expect(badge?.style.bottom).toBe("6px");
+      expect(badge?.style.top).toBe("6px");
       expect(badge?.style.right).toBe("6px");
-      expect(badge?.style.top).toBe("");
+      expect(badge?.style.bottom).toBe("");
       expect(badge?.style.left).toBe("");
     } finally {
       stop();
@@ -269,7 +269,8 @@ describe("ThumbnailPatch helpers", () => {
     expect(isRecentGamesTarget(recentWrap, "/library")).toBe(false);
     expect(resolveThumbnailPosition(recentWrap, "/library/home", "bottom-right")).toBe("top-right");
     expect(resolveThumbnailPosition(recentWrap, "/library", "bottom-right")).toBe("bottom-right");
-    expect(resolveThumbnailPosition(recentWrap, "/search", "top-left")).toBe("bottom-right");
+    expect(resolveThumbnailPosition(recentWrap, "/library")).toBe("top-right");
+    expect(resolveThumbnailPosition(recentWrap, "/search", "top-left")).toBe("top-right");
 
     (window as any).SteamUIStore = {
       WindowStore: {
