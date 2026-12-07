@@ -222,6 +222,7 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         englishName: "Korean",
         communityLinks: [
             { label: "한글로게임", url: "https://www.hangulogame.com/", kind: "portal" },
+            { label: "아카라이브 한글패치", url: "https://arca.live/b/koreanpatch", kind: "portal" },
         ],
         storeMatch: includesToken("korean"),
         badgeLabels: { official: "공식", none: "없음" },
@@ -235,6 +236,7 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         communityLinks: [
             { label: "ParaTranz", url: "https://paratranz.cn/", kind: "portal" },
             { label: "3DMGAME", url: "https://www.3dmgame.com/", kind: "portal" },
+            { label: "游侠网 (Ali213)", url: "https://www.ali213.net/", kind: "portal" },
         ],
         storeMatch: includesToken("simplified chinese"),
         badgeLabels: { official: "官方", none: "无" },
@@ -380,7 +382,7 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         nativeName: "ไทย",
         englishName: "Thai",
         communityLinks: [
-            { label: "Ben the Game Translator", url: "https://noisaki.github.io/BGT/", kind: "portal" },
+            { label: "Steam Workshop (TH)", url: "https://steamcommunity.com/sharedfiles/browse/?searchtext=thai+translation", kind: "guide" },
         ],
         storeMatch: includesToken("thai"),
         badgeLabels: { official: "ทางการ", none: "ไม่มี" },
