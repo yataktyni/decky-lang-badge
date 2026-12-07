@@ -134,6 +134,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇵🇹",
         nativeName: "Português",
         englishName: "Portuguese",
+        communityLinks: [
+            { label: "100Nome Traduções", url: "https://100nome.net/", kind: "portal" },
+        ],
         storeMatch: (langs) =>
             langs.includes("portuguese - portugal") || /\bportuguese(?!\s*-\s*brazil)/i.test(langs),
         badgeLabels: { official: "Oficial", none: "Nenhuma" },
@@ -205,6 +208,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇯🇵",
         nativeName: "日本語",
         englishName: "Japanese",
+        communityLinks: [
+            { label: "日本語化まとめ Wiki", url: "https://wikiwiki.jp/nihongoka/", kind: "portal" },
+        ],
         storeMatch: includesToken("japanese"),
         badgeLabels: { official: "公式", none: "なし" },
     },
@@ -214,6 +220,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇰🇷",
         nativeName: "한국어",
         englishName: "Korean",
+        communityLinks: [
+            { label: "한글로게임", url: "https://www.hangulogame.com/", kind: "portal" },
+        ],
         storeMatch: includesToken("korean"),
         badgeLabels: { official: "공식", none: "없음" },
     },
@@ -223,6 +232,10 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇨🇳",
         nativeName: "简体中文",
         englishName: "Simplified Chinese",
+        communityLinks: [
+            { label: "ParaTranz", url: "https://paratranz.cn/", kind: "portal" },
+            { label: "3DMGAME", url: "https://www.3dmgame.com/", kind: "portal" },
+        ],
         storeMatch: includesToken("simplified chinese"),
         badgeLabels: { official: "官方", none: "无" },
     },
@@ -232,6 +245,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇹🇼",
         nativeName: "繁體中文",
         englishName: "Traditional Chinese",
+        communityLinks: [
+            { label: "巴哈姆特 (Bahamut)", url: "https://forum.gamer.com.tw/", kind: "portal" },
+        ],
         storeMatch: includesToken("traditional chinese"),
         badgeLabels: { official: "官方", none: "無" },
     },
@@ -241,6 +257,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇳🇱",
         nativeName: "Nederlands",
         englishName: "Dutch",
+        communityLinks: [
+            { label: "Steam Workshop (NL)", url: "https://steamcommunity.com/sharedfiles/browse/?searchtext=dutch+translation", kind: "guide" },
+        ],
         storeMatch: includesToken("dutch"),
         badgeLabels: { official: "Officieel", none: "Geen" },
     },
@@ -250,6 +269,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇸🇪",
         nativeName: "Svenska",
         englishName: "Swedish",
+        communityLinks: [
+            { label: "Steam Workshop (SV)", url: "https://steamcommunity.com/sharedfiles/browse/?searchtext=swedish+translation", kind: "guide" },
+        ],
         storeMatch: includesToken("swedish"),
         badgeLabels: { official: "Officiell", none: "Saknas" },
     },
@@ -259,6 +281,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇩🇰",
         nativeName: "Dansk",
         englishName: "Danish",
+        communityLinks: [
+            { label: "Steam Workshop (DA)", url: "https://steamcommunity.com/sharedfiles/browse/?searchtext=danish+translation", kind: "guide" },
+        ],
         storeMatch: includesToken("danish"),
         badgeLabels: { official: "Officiel", none: "Ingen" },
     },
@@ -268,6 +293,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇫🇮",
         nativeName: "Suomi",
         englishName: "Finnish",
+        communityLinks: [
+            { label: "Steam Workshop (FI)", url: "https://steamcommunity.com/sharedfiles/browse/?searchtext=finnish+translation", kind: "guide" },
+        ],
         storeMatch: includesToken("finnish"),
         badgeLabels: { official: "Virallinen", none: "Ei ole" },
     },
@@ -277,6 +305,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇳🇴",
         nativeName: "Norsk",
         englishName: "Norwegian",
+        communityLinks: [
+            { label: "Steam Workshop (NO)", url: "https://steamcommunity.com/sharedfiles/browse/?searchtext=norwegian+translation", kind: "guide" },
+        ],
         storeMatch: includesToken("norwegian"),
         badgeLabels: { official: "Offisiell", none: "Ingen" },
     },
@@ -298,6 +329,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇷🇴",
         nativeName: "Română",
         englishName: "Romanian",
+        communityLinks: [
+            { label: "LuLa Translate", url: "https://lulatranslate.com/", kind: "portal" },
+        ],
         storeMatch: includesToken("romanian"),
         badgeLabels: { official: "Oficială", none: "Lipsă" },
     },
@@ -307,6 +341,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇧🇬",
         nativeName: "Български",
         englishName: "Bulgarian",
+        communityLinks: [
+            { label: "AdventurersBG", url: "https://adventurersbg.info/", kind: "portal" },
+        ],
         storeMatch: includesToken("bulgarian"),
         badgeLabels: { official: "Официална", none: "Липсва" },
     },
@@ -316,6 +353,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇬🇷",
         nativeName: "Ελληνικά",
         englishName: "Greek",
+        communityLinks: [
+            { label: "Greek Translation Crew", url: "https://greektranslationcrew.gr/", kind: "portal" },
+        ],
         storeMatch: includesToken("greek"),
         badgeLabels: { official: "Επίσημη", none: "Καμία" },
     },
@@ -325,6 +365,11 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇸🇦",
         nativeName: "العربية",
         englishName: "Arabic",
+        communityLinks: [
+            { label: "Ta3reb", url: "https://ta3reb.com/", kind: "portal" },
+            { label: "Play in Arabic", url: "https://playinarabic.com/", kind: "portal" },
+            { label: "Arabic Hesham", url: "https://arabichesham.com/", kind: "portal" },
+        ],
         storeMatch: includesToken("arabic"),
         badgeLabels: { official: "رسمي", none: "لا يوجد" },
     },
@@ -334,6 +379,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇹🇭",
         nativeName: "ไทย",
         englishName: "Thai",
+        communityLinks: [
+            { label: "Ben the Game Translator", url: "https://noisaki.github.io/BGT/", kind: "portal" },
+        ],
         storeMatch: includesToken("thai"),
         badgeLabels: { official: "ทางการ", none: "ไม่มี" },
     },
@@ -355,6 +403,9 @@ export const SUPPORTED_LANGUAGES: readonly LanguageConfig[] = [
         flag: "🇮🇩",
         nativeName: "Bahasa Indonesia",
         englishName: "Indonesian",
+        communityLinks: [
+            { label: "LOKA GAME", url: "https://lokagame.id/", kind: "portal" },
+        ],
         storeMatch: includesToken("indonesian"),
         badgeLabels: { official: "Resmi", none: "Tidak ada" },
     },

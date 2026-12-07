@@ -83,5 +83,16 @@ describe("languages registry", () => {
 
     delete (window as any).appStore;
   });
+
+  it("provides verified https communityLinks for every non-Ukrainian, non-English language without em-dashes", () => {
+    for (const lang of SUPPORTED_LANGUAGES) {
+      if (lang.code === "uk" || lang.code === "en") continue;
+      expect(lang.communityLinks?.length ?? 0, `missing communityLinks for ${lang.code}`).toBeGreaterThan(0);
+      for (const link of lang.communityLinks || []) {
+        expect(link.url).toMatch(/^https:\/\//);
+        expect(link.label).not.toContain("\u2014");
+      }
+    }
+  });
 });
 
