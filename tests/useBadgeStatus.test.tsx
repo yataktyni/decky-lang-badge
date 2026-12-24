@@ -11,6 +11,8 @@ const isSteamAppIdMock = vi.fn();
 const callBackendMock = vi.fn();
 const russianCommunityMock = vi.hoisted(() => vi.fn());
 
+vi.mock("../src/prystanok", () => ({ getPrystanokGame: vi.fn(async () => null) }));
+
 vi.mock("../src/russianCommunity", () => ({ findTrophyTranslation: russianCommunityMock }));
 
 vi.mock("@decky/api", () => ({

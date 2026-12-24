@@ -14,6 +14,7 @@ import {
     isSteamAppId,
 } from "../utils";
 import { logger } from "../logger";
+import { getPrystanokGame } from "../prystanok";
 import { findTrophyTranslation } from "../russianCommunity";
 
 const log = logger.component("useBadgeStatus");
@@ -205,7 +206,10 @@ export function useBadgeStatus(
                 if (!cancelled && searchName && resolvedLang.hasUkrainianCommunity) {
                     log.info(`Resolving Kuli for: ${searchName} (AppID: ${appId})`);
                     try {
-                        const response = await searchKuli(searchName);
+                        const remote = isSteamId ? await getPrystanokGame(appId) : null;
+                        const response = remote?.kuliUrl
+                            ? { status: remote.kuliStatus, slug: new URL(remote.kuliUrl).pathname.replace(/^\/+/, "") }
+                            : await searchKuli(searchName);
                         if (!cancelled && response) {
                             kuliStatus = response.status as BadgeStatus;
                             kuliUrl = `https://kuli.com.ua/${response.slug}`;

@@ -1,3 +1,4 @@
+import { getPrystanokGame } from "../prystanok";
 // decky-lang-badge/src/patches/StorePatch.ts
 import React from "react";
 import { call, fetchNoCors, routerHook } from "@decky/api";
@@ -128,6 +129,8 @@ async function injectBadgeIntoStore(appId: string) {
         );
         const steamData = await steamResp.json();
         const lbkData = await lbkPromise;
+        const remote = isUkrainian ? await getPrystanokGame(appId) : null;
+        const remoteLbkUrl = settings.enableLbkIntegration !== false ? remote?.lbkUrl : null;
 
         if (!steamData?.[appId]?.success) {
             log.warn(`Steam API failed for ${appId}`, steamData);
@@ -145,7 +148,11 @@ async function injectBadgeIntoStore(appId: string) {
         let russianLookupFailed = false;
 
         // 2. Check Kuli (Ukrainian community catalog)
-        if (isUkrainian) {
+        if (isUkrainian && remote?.kuliUrl) {
+            confirmedOnKuli = true;
+            kuliSlug = new URL(remote.kuliUrl).pathname.replace(/^\/+/, "");
+            kuliStatusFromHtml = remote.kuliStatus;
+        } else if (isUkrainian) {
             try {
                 const headers = {
                     "Accept": "text/html",
@@ -185,7 +192,7 @@ async function injectBadgeIntoStore(appId: string) {
             status = "OFFICIAL";
         } else if (isLbkInstalled) {
             status = "INSTALLED";
-        } else if (hasLbk) {
+        } else if (hasLbk || remoteLbkUrl) {
             status = "COMMUNITY";
         } else if (confirmedOnKuli && kuliStatusFromHtml) {
             status = kuliStatusFromHtml === "OFFICIAL" ? "OFFICIAL" : "COMMUNITY";
@@ -202,11 +209,11 @@ async function injectBadgeIntoStore(appId: string) {
 
         const iconSvg = ICONS[status as keyof typeof ICONS] || ICONS.NONE;
         const flag = targetLang.flag;
-        const lbkPillHtml = hasLbk
+        const lbkPillHtml = (hasLbk || remoteLbkUrl)
             ? `<span style="font-size:11px;padding:1px 5px;border-radius:4px;background:rgba(0,0,0,0.2);line-height:1.3;">${isLbkInstalled && status === "OFFICIAL" ? "✓ LBK" : "LBK"}</span>`
             : "";
 
-        const isClickable = hasLbk || confirmedOnKuli || Boolean(russianUrl);
+        const isClickable = hasLbk || Boolean(remoteLbkUrl) || confirmedOnKuli || Boolean(russianUrl);
         const safeOffsetX = Number(SettingsContext.value.storeOffsetX) || 0;
         const safeOffsetY = Number(SettingsContext.value.storeOffsetY) || 0;
         const safeKuliUrl = russianUrl || (confirmedOnKuli
@@ -237,7 +244,7 @@ async function injectBadgeIntoStore(appId: string) {
                 }
               };`
             : isClickable
-                ? `badge.onclick = function() { window.open(${JSON.stringify(safeKuliUrl)}, "_blank"); };`
+                ? `badge.onclick = function() { window.open(${JSON.stringify(remoteLbkUrl || safeKuliUrl)}, "_blank"); };`
                 : "";
 
         const injectScript = `
@@ -328,7 +335,7 @@ async function refreshStoreTiles(): Promise<void> {
     const languages = [...new Set([...names, "spanish", "portuguese", "portuguese - portugal", "russian"].filter(language.storeMatch))];
     const uiLang = resolveUiLanguage(settings.targetLanguage, language);
     const labels = { official: t("official", uiLang), community: t("community", uiLang), installed: t("lbk_installed", uiLang) };
-    const config = { communityLookup: language.hasUkrainianCommunity, flag: language.flag, languages, position: settings.thumbnailPosition || "top-right", catalog, cached: getCachedBadgeStatuses(language.code), labels };
+    const config = { communityLookup: language.hasUkrainianCommunity, remoteLbk: settings.enableLbkIntegration !== false, flag: language.flag, languages, position: settings.thumbnailPosition || "top-right", catalog, cached: getCachedBadgeStatuses(language.code), labels };
     socket.send(JSON.stringify({
         id: messageId++, method: "Runtime.evaluate",
         params: { expression: `(${installStoreTiles.toString()})(${JSON.stringify(config)})` },
@@ -409,9 +416,15 @@ function attachStoreWebSocket(storeTab: Tab): void {
                 const name = typeof request.name === "string" && request.name.trim().length <= 200 ? request.name.trim() : "";
                 if (!token || !name) return;
                 const ws = storeWebSocket;
-                void searchKuli(name).then(result => {
+                const appId = typeof request.appId === "string" && /^\d{1,10}$/.test(request.appId) ? request.appId : "";
+                void (async () => {
+                    const remote = appId ? await getPrystanokGame(appId) : null;
+                    if (request.remoteLbk && remote?.lbkUrl) return { status: "LBK" };
+                    if (remote?.kuliUrl) return { status: remote.kuliStatus };
+                    return searchKuli(name);
+                })().then(result => {
                     if (ws !== storeWebSocket || !isStoreMounted || ws?.readyState !== WebSocket.OPEN) return;
-                    const status = result?.status === "official" || result?.status === "OFFICIAL" ? "OFFICIAL" : result?.status === "community" || result?.status === "COMMUNITY" ? "COMMUNITY" : "NONE";
+                    const status = result?.status === "LBK" ? "LBK" : result?.status === "official" || result?.status === "OFFICIAL" ? "OFFICIAL" : result?.status === "community" || result?.status === "COMMUNITY" ? "COMMUNITY" : "NONE";
                     ws.send(JSON.stringify({ id: messageId++, method: "Runtime.evaluate", params: { expression: `window.__localizationBundleResult?.(${JSON.stringify(token)},${JSON.stringify(status)})` } }));
                 }).catch(() => {
                     if (ws !== storeWebSocket || !isStoreMounted || ws?.readyState !== WebSocket.OPEN) return;

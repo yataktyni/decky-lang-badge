@@ -67,6 +67,8 @@ A [**Decky Loader**](https://github.com/SteamDeckHomebrew/decky-loader) plugin f
 - **🌍 Community Portals**: quick links in the Info tab for selected translation communities and guides for the chosen language.
 - **🧭 Compact 3-Tab Settings UI**: organized into **General**, **Layout**, and **Info** tabs with `L1`/`R1` bumper tab switching and full gamepad/focus navigation so you never have to scroll through long lists in the Quick Access Menu.
 
+The Ukrainian integration uses the [Ihrovyi Prystanok API](https://prystanok.com.ua/) to find KULI and LBK catalog entries by Steam AppID. LBK installation state is checked locally; missing API entries fall back to the existing KULI lookup.
+
 ### 🌐 Supported Languages (29)
 
 🇺🇦 Ukrainian • 🇵🇱 Polish • 🇨🇿 Czech • 🇹🇷 Turkish • 🇧🇷 Portuguese (Brazil) • 🇵🇹 Portuguese • 🇪🇸 Spanish • 🌎 Spanish (LatAm) • 🇩🇪 German • 🇫🇷 French • 🇮🇹 Italian • 🇯🇵 Japanese • 🇰🇷 Korean • 🇨🇳 Simplified Chinese • 🇹🇼 Traditional Chinese • 🇳🇱 Dutch • 🇸🇪 Swedish • 🇩🇰 Danish • 🇫🇮 Finnish • 🇳🇴 Norwegian • 🇭🇺 Hungarian • 🇷🇴 Romanian • 🇧🇬 Bulgarian • 🇬🇷 Greek • 🇸🇦 Arabic • 🇹🇭 Thai • 🇻🇳 Vietnamese • 🇮🇩 Indonesian • 🇬🇧 English
@@ -119,6 +121,8 @@ Community patches are made by independent authors, and installation differs by g
 The plugin links to community resources but does not verify every patch or automatically install translations outside its Ukrainian LBK integration. Some patches or installers may not work on Steam Deck.
 
 Community resources include [Kuli](https://kuli.com.ua/) and [LBK Launcher](https://lbklauncher.com/) (Ukrainian), [Graj Po Polsku](https://grajpopolsku.pl/) (Polish), [Lokalizace.net](https://lokalizace.net/), [PřekladyHer.eu](https://prekladyher.eu/), and [Herní Překlady](https://hernipreklady.cz/) (Czech), [Sirius Çeviri](https://siriusceviri.com/) and [Oyun Çeviri](https://www.oyunceviri.net/) (Turkish), [TraduSquare](https://tradusquare.es/) (Spanish), [Tribo Gamer](https://tribogamer.com/) and [Central de Traduções](https://www.centraldetraducoes.net.br/) (Brazilian Portuguese), [schote.biz](https://www.schote.biz/) (German), [TraductionJeux.com](https://traductionjeux.com/) (French), [RPG Italia](https://www.rpgitalia.net/) (Italian), [Magyarítások Portál](https://magyaritasok.hu/) (Hungarian), and [Việt Hóa Game](https://viethoagame.com/) (Vietnamese). See the [Turkish Steam Deck video guide](https://www.youtube.com/watch?v=lgaaOG7Avw8) and [Brazilian Portuguese video guide](https://www.youtube.com/watch?v=Gcs0ZD4eaWU) for examples.
+
+For Ukrainian lookups, Steam AppIDs are sent to Ihrovyi Prystanok; its operator receives network information such as the request IP address.
 
 ### 🛠️ Building & Testing from Source
 
@@ -223,6 +227,8 @@ pytest -q
 Плагін надає посилання на ресурси спільнот, але не перевіряє кожен переклад і не встановлює переклади автоматично, окрім української інтеграції з LBK. Деякі переклади й інсталятори можуть не працювати на Steam Deck.
 
 Ресурси спільнот: [Kuli](https://kuli.com.ua/) і [LBK Launcher](https://lbklauncher.com/) (українська), [Graj Po Polsku](https://grajpopolsku.pl/) (польська), [Lokalizace.net](https://lokalizace.net/), [PřekladyHer.eu](https://prekladyher.eu/) і [Herní Překlady](https://hernipreklady.cz/) (чеська), [Sirius Çeviri](https://siriusceviri.com/) і [Oyun Çeviri](https://www.oyunceviri.net/) (турецька), [TraduSquare](https://tradusquare.es/) (іспанська), [Tribo Gamer](https://tribogamer.com/) і [Central de Traduções](https://www.centraldetraducoes.net.br/) (бразильська португальська), [schote.biz](https://www.schote.biz/) (німецька), [TraductionJeux.com](https://traductionjeux.com/) (французька), [RPG Italia](https://www.rpgitalia.net/) (італійська), [Magyarítások Portál](https://magyaritasok.hu/) (угорська) та [Việt Hóa Game](https://viethoagame.com/) (в'єтнамська). Приклади відеопосібників: [турецькою](https://www.youtube.com/watch?v=lgaaOG7Avw8) та [бразильською португальською](https://www.youtube.com/watch?v=Gcs0ZD4eaWU).
+
+Для пошуку української локалізації Steam AppID надсилаються до Ігрового пристанку; сервіс отримує мережеві дані запиту, зокрема IP-адресу.
 
 ### 🛠️ Збірка й тестування з вихідного коду
 

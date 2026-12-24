@@ -51,6 +51,7 @@ import { resolveTargetLanguage } from "../languages";
 import { LbkModal } from "./LbkModal";
 import { t, resolveUiLanguage } from "../translations";
 import { openInSteamBrowser } from "../utils";
+import { getPrystanokGame, PrystanokGame } from "../prystanok";
 
 const BADGE_CONFIG = {
     OFFICIAL: { icon: FaCheckCircle, color: "#28a745", shadow: "rgba(40, 167, 69, 0.4)" },
@@ -79,6 +80,15 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
     const { data: lbkData, loading: lbkLoading } = useLbkTranslations(appId, lbkEnabled);
     const { badgeType } = settings;
     const lang = resolveUiLanguage(settings.targetLanguage, targetLang);
+
+    const [remoteState, setRemoteState] = useState<{ appId: string; game: PrystanokGame } | null>(null);
+    const remote = remoteState?.appId === appId ? remoteState.game : null;
+    useEffect(() => {
+        let active = true;
+        setRemoteState(null);
+        if (appId && lbkEnabled) void getPrystanokGame(appId).then(result => { if (active && result) setRemoteState({ appId, game: result }); });
+        return () => { active = false; };
+    }, [appId, lbkEnabled]);
 
     const [isFocused, setIsFocused] = useState(false);
     const [show, setShow] = useState(true);
@@ -125,12 +135,15 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
         };
     }, []);
 
-    const isReady = !(hLoading || statusLoading || settingsLoading || (lbkEnabled && lbkLoading) || !status);
+    const resolvedStatus = status || (lbkEnabled && remote?.lbkUrl ? "COMMUNITY" : null);
+    const isReady = !(hLoading || statusLoading || settingsLoading || (lbkEnabled && lbkLoading) || !resolvedStatus);
     if (!show || !isReady) {
         return <div ref={ref} className="ukr-badge-container" style={{ display: "none" }} />;
     }
 
     const hasLbkTranslations = lbkEnabled && lbkData.translations.length > 0;
+    const remoteLbkUrl = lbkEnabled ? remote?.lbkUrl : null;
+    const hasLbk = hasLbkTranslations || Boolean(remoteLbkUrl);
     const isLbkInstalled = hasLbkTranslations && lbkData.installed_any;
     const hasLbkVoice = hasLbkTranslations && lbkData.translations.some((tr) => tr.has_voice);
     const lbkPillLabel = [
@@ -143,16 +156,16 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
     const effectiveStatus: DisplayBadgeStatus =
         isLbkInstalled && status !== "OFFICIAL"
             ? "INSTALLED"
-            : status === "NONE" && hasLbkTranslations
+            : status === "NONE" && hasLbk
                 ? "COMMUNITY"
-                : status;
+                : resolvedStatus || "NONE";
 
     const config = BADGE_CONFIG[effectiveStatus] || BADGE_CONFIG.NONE;
     const labelKey = effectiveStatus === "INSTALLED" ? "lbk_installed" : effectiveStatus.toLowerCase();
     const label = badgeType === "full" ? t(labelKey, lang) : "";
-    const isClickable = !!kuliUrl || hasLbkTranslations;
-    const clickUrl = kuliUrl || "";
-    const accessibleLabel = `${targetLang.nativeName}: ${t(labelKey, lang)}${hasLbkTranslations ? ` (${lbkPillLabel})` : ""}`;
+    const isClickable = !!kuliUrl || hasLbk;
+    const clickUrl = remoteLbkUrl || kuliUrl || "";
+    const accessibleLabel = `${targetLang.nativeName}: ${t(labelKey, lang)}${hasLbk ? ` (${lbkPillLabel})` : ""}${remoteLbkUrl && !hasLbkTranslations && remote?.lbkDetails ? ` | LBK: ${remote.lbkDetails}` : ""}`;
 
     const style: React.CSSProperties = {
         position: "absolute",
@@ -227,7 +240,7 @@ const Badge: React.FC<BadgeProps> = ({ pAppId, pAppName }) => {
             <span aria-hidden="true" style={{ fontSize: "20px", lineHeight: "1" }}>{targetLang.flag}</span>
             <BadgeIcon size={16} aria-hidden="true" />
             {label && <span>{label}</span>}
-            {hasLbkTranslations && (
+            {hasLbk && (
                 <span
                     style={{
                         fontSize: "11px",

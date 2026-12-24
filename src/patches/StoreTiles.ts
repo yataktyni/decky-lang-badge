@@ -1,6 +1,7 @@
 interface TileConfig {
     flag: string;
     communityLookup?: boolean;
+    remoteLbk?: boolean;
     languages: string[];
     position: string;
     catalog: Record<string, { installed: boolean; has_update: boolean }>;
@@ -81,7 +82,7 @@ export function installStoreTiles(config: TileConfig): void {
         target.querySelector(`:scope > .${badgeClass}`)?.remove();
         tile.querySelector(`.${badgeClass}`)?.remove();
         const entry = config.catalog[appId];
-        const official = results.get(appId) ?? (config.cached[appId] === "OFFICIAL");
+        const official = results.get(appId) === true || config.cached[appId] === "OFFICIAL";
         const text = entry?.installed ? `${config.flag} ${entry.has_update ? "⬆" : "✓"}`
             : official ? config.flag : entry ? `${config.flag} LBK` : config.cached[appId] === "COMMUNITY" ? config.flag : "";
         if (!text) return;
@@ -169,7 +170,13 @@ export function installStoreTiles(config: TileConfig): void {
                                 .replace(/<br\s*\/?\s*>/g, ",")
                                 .replace(/<[^>]*>/g, "")
                                 .split(",").map((value: string) => value.replace(/\*/g, "").trim());
-                            results.set(appId, config.languages.some((language) => languages.includes(language)));
+                            const official = config.languages.some((language) => languages.includes(language));
+                            results.set(appId, official);
+                            if (!official && config.communityLookup && typeof data[appId].data.name === "string") {
+                                const community = await lookupCommunity(data[appId].data.name, appId);
+                                if (community === "LBK") config.catalog[appId] = { installed: false, has_update: false };
+                                else if (community === "COMMUNITY" || community === "OFFICIAL") config.cached[appId] = community;
+                            }
                             resolved = true;
                         }
                     }
@@ -254,12 +261,12 @@ export function installStoreTiles(config: TileConfig): void {
     const bundleInstance = Math.random().toString(36).slice(2);
     let communitySequence = 0;
     page.__localizationBundleResult = (token: string, status: string | null) => communityPending.get(token)?.(status);
-    const lookupCommunity = (name: string): Promise<string | null> => new Promise((resolve) => {
+    const lookupCommunity = (name: string, appId: string): Promise<string | null> => new Promise((resolve) => {
         if (typeof page.__localizationBundleCommunity !== "function") { resolve(null); return; }
         const token = `${bundleInstance}-${++communitySequence}`;
         const timeout = setTimeout(() => { communityPending.delete(token); resolve(null); }, 30000);
         communityPending.set(token, (status) => { clearTimeout(timeout); communityPending.delete(token); resolve(status); });
-        page.__localizationBundleCommunity(JSON.stringify({ token, name }));
+        page.__localizationBundleCommunity(JSON.stringify({ token, name, appId, remoteLbk: config.remoteLbk }));
     });
     const bundleCovers = new Map<HTMLImageElement, { id: string; target: HTMLElement; badge?: HTMLElement }>();
     const bundleIdForImage = (img: HTMLImageElement): string | undefined => {
@@ -297,9 +304,9 @@ export function installStoreTiles(config: TileConfig): void {
             if (config.languages.some((language) => langs.includes(language))) continue;
             if (config.catalog[app] || config.cached[app] === "COMMUNITY") { hasCommunity = true; continue; }
             if (config.communityLookup && typeof data.data.name === "string" && data.data.name.trim()) {
-                const community = await lookupCommunity(data.data.name.trim());
+                const community = await lookupCommunity(data.data.name.trim(), app);
                 if (community === "OFFICIAL") continue;
-                if (community === "COMMUNITY") { hasCommunity = true; continue; }
+                if (community === "COMMUNITY" || community === "LBK") { hasCommunity = true; continue; }
             }
             return null;
         }

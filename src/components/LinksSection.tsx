@@ -203,6 +203,7 @@ export const LinksSection: FC<LinksSectionProps> = ({ lang, openUrl, targetLang 
             )}
 
             {/* Universal Plugin Links */}
+            <LinkButton onClick={() => openUrl("https://prystanok.com.ua/")} icon={<FaGamepad />} label="Ігровий пристанок · API" />
             <LinkButton onClick={() => openUrl("https://github.com/yataktyni/decky-lang-badge")} icon={<FaGithub />} label={t("github_source", lang)} />
             <LinkButton onClick={() => openUrl("https://x.com/yataktyni")} icon={<FaXTwitter />} label={t("author_x", lang)} />
 
